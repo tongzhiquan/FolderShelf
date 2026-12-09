@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -30,8 +31,16 @@ internal static class Program
             window = new MainWindow(temp);
             window.Show();
             Pump();
-            var empty = (StackPanel)window.FindName("EmptyPanel");
+            var empty = (Border)window.FindName("EmptyPanel");
             Check(empty.Visibility == Visibility.Visible, "First run displays empty state");
+            Check(empty.Background != null && empty.AllowDrop && ((TextBlock)window.FindName("EmptyTitle")).Text.Contains("拖入"), "Empty shelf provides a visible folder drop area and add instruction");
+            Check(window.Icon is BitmapFrame icon && icon.PixelWidth >= 16, "Main window loads the custom application icon");
+            using (var iconResource = Application.GetResourceStream(new Uri("/FolderShelf;component/Assets/App.ico", UriKind.Relative)).Stream)
+            {
+                var decoder = new IconBitmapDecoder(iconResource, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                Check(decoder.Frames.Select(f => f.PixelWidth).Order().SequenceEqual(new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 }), "Application icon contains all nine Windows display sizes");
+            }
+            Snapshot(window, args.FirstOrDefault(), "empty.png");
             window.Close();
 
             var data = new Library();
@@ -117,12 +126,18 @@ internal static class Program
             Click(window, "AllButton");
 
             var search = (TextBox)window.FindName("SearchBox");
+            search.Text = "项目";
+            window.UpdateLayout(); Pump(200);
+            CheckTextInsets(search, "Search", 32, true);
+            Snapshot(window, args.FirstOrDefault(), "search.png");
+            Click(window, "ClearSearch"); Pump(200);
             search.Text = "设计说明";
             Pump(200);
             Check(items.Items.Count == 1 && ((Favorite)items.Items[0]).Id == f2.Id, "Debounced search matches notes");
             search.Text = "no-such-folder-123";
             Pump(200);
-            Check(items.Items.Count == 0 && ((StackPanel)window.FindName("EmptyPanel")).Visibility == Visibility.Visible, "Search with no matches displays empty state");
+            Check(items.Items.Count == 0 && ((Border)window.FindName("EmptyPanel")).Visibility == Visibility.Visible, "Search with no matches displays empty state");
+            Check(((TextBlock)window.FindName("EmptyDescription")).Text.Contains("关键词") && ((Button)window.FindName("EmptyAddButton")).Visibility == Visibility.Collapsed, "Empty search suggests changing the query rather than adding a folder");
             Click(window, "ClearSearch");
             Pump(200);
             Check(items.Items.Count == 5, "Clear search restores favorites");
@@ -148,10 +163,67 @@ internal static class Program
             Check(presenter != null && Canvas.GetLeft(presenter) == 0 && Canvas.GetTop(presenter) == 0, "Canvas container binds stored positions");
             Snapshot(window, args.FirstOrDefault(), "canvas.png");
 
+            var card = Visuals<CanvasCard>(items).First();
+            var savedBeforeFeedback = File.ReadAllText(store.FilePath);
+            var sizeBeforeFeedback = card.RenderSize;
+            var xBeforeFeedback = Canvas.GetLeft(presenter!);
+            var yBeforeFeedback = Canvas.GetTop(presenter!);
+            Check(card.Style.Triggers.OfType<Trigger>().Any(t => t.Property == UIElement.IsMouseOverProperty), "Canvas cards define a mouse hover response");
+            card.Focus(); window.UpdateLayout(); Pump();
+            Check(((SolidColorBrush)card.BorderBrush).Color == (Color)ColorConverter.ConvertFromString("#4361D9"), "Clicked or keyboard-focused canvas card has a clear selection border");
+            Snapshot(window, args.FirstOrDefault(), "canvas-selected.png");
+            card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+            Check(card.IsPressed && ((SolidColorBrush)card.Background).Color == (Color)ColorConverter.ConvertFromString("#E5ECFF"), "Pressing a canvas card darkens its background");
+            window.UpdateLayout(); Pump();
+            Snapshot(window, args.FirstOrDefault(), "canvas-pressed.png");
+            card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
+            Check(!card.IsPressed, "Releasing a canvas card clears the pressed state");
+            card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+            card.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseLeaveEvent });
+            Check(!card.IsPressed, "Leaving the card before dragging clears the pressed feedback");
+            var childButton = Visuals<Button>(card).First();
+            childButton.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+            Check(!card.IsPressed, "Card action buttons do not start a card press");
+            card.SetDragging(true);
+            Check(card.IsDragging && card.Cursor == Cursors.SizeAll, "Dragging a canvas card shows a move cursor");
+            card.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.LostMouseCaptureEvent });
+            Check(!card.IsDragging && !card.IsPressed, "Losing capture clears transient drag feedback");
+            window.UpdateLayout();
+            var feedbackTimer = Stopwatch.StartNew();
+            for (var i = 0; i < 1000; i++)
+            {
+                card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+                card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
+            }
+            feedbackTimer.Stop();
+            Console.WriteLine($"PERF canvas feedback: 1000 press/release pairs = {feedbackTimer.Elapsed.TotalMilliseconds:F2} ms (state dispatch only; excludes rendering)");
+            Console.WriteLine($"LAYOUT canvas feedback: measure={card.IsMeasureValid}, arrange={card.IsArrangeValid}, size={sizeBeforeFeedback}->{card.RenderSize}, x={xBeforeFeedback}->{Canvas.GetLeft(presenter!)}, y={yBeforeFeedback}->{Canvas.GetTop(presenter!)}");
+            Check(card.IsMeasureValid && card.RenderSize == sizeBeforeFeedback && Canvas.GetLeft(presenter!) == xBeforeFeedback && Canvas.GetTop(presenter!) == yBeforeFeedback, "Card feedback leaves measurement, dimensions and canvas position unchanged");
+            Check(File.ReadAllText(store.FilePath) == savedBeforeFeedback, "Card feedback never saves or changes the library");
+            search.Focus(); Pump();
+
             Click(window, "UngroupedButton");
 
             var dialog = new EditDialog(window, persisted, persisted.Favorites[0], null);
-            Check(dialog.Content is StackPanel && dialog.Width == 510, "Editor constructs successfully with persisted data");
+            Check(dialog.Content is Grid && dialog.Width == 510, "Editor constructs successfully with persisted data");
+            dialog.Show(); dialog.UpdateLayout(); Pump();
+            var fields = Visuals<TextBox>(dialog).ToList();
+            Check(fields.Count == 3, "Editor displays folder path, name and note inputs");
+            CheckTextInsets(fields[0], "Folder path", 10, true);
+            CheckTextInsets(fields[1], "Name", 10, true);
+            fields[2].Text = "测试备注第一行\n第二行";
+            dialog.UpdateLayout(); Pump();
+            CheckTextInsets(fields[2], "Note", 10, false);
+            Check(fields[0].ActualHeight == 36 && fields[1].ActualHeight == 36, "Single line editor inputs keep a compact 36 px height");
+            Check(dialog.Icon != null, "Editor uses the same application icon");
+            Snapshot(dialog, args.FirstOrDefault(), "editor.png");
+            Snapshot(dialog, args.FirstOrDefault(), "editor-150.png", 144);
+            fields[2].Text = string.Join("\n", Enumerable.Range(1, 30).Select(i => "备注第 " + i + " 行"));
+            fields[2].Select(fields[2].Text.Length, 0); fields[2].ScrollToEnd();
+            dialog.UpdateLayout(); Pump();
+            var lastLine = fields[2].GetRectFromCharacterIndex(fields[2].Text.Length);
+            Check(!lastLine.IsEmpty && lastLine.Bottom <= fields[2].ActualHeight && lastLine.Top >= 0, "Long notes scroll the last line into view without clipping");
+            dialog.Close();
             // Do not open Explorer or the system picker in unattended regression tests.
             window.Close();
             window = new MainWindow(temp);
@@ -213,12 +285,23 @@ internal static class Program
         }
     }
 
-    private static void Snapshot(Window window, string? output, string fileName)
+    private static void CheckTextInsets(TextBox field, string label, double left, bool centered)
+    {
+        field.UpdateLayout();
+        var rect = field.GetRectFromCharacterIndex(0);
+        Console.WriteLine($"MEASURE {label}: text={rect}, input={field.ActualWidth}x{field.ActualHeight}");
+        Check(!rect.IsEmpty && rect.X >= left && rect.X <= left + 3, label + " applies horizontal padding exactly once");
+        Check(rect.Top >= 0 && rect.Bottom <= field.ActualHeight - 1 && rect.Height >= field.FontSize, label + " text is fully visible inside the input");
+        if (centered) Check(Math.Abs(rect.Top - (field.ActualHeight - rect.Bottom)) <= 3, label + " text is vertically centered");
+        else Check(rect.Top >= 6 && rect.Top <= 9, label + " text starts at the top inset");
+    }
+
+    private static void Snapshot(Window window, string? output, string fileName, double dpi = 96)
     {
         if (output == null) return;
         Directory.CreateDirectory(output);
         var surface = (FrameworkElement)window.Content;
-        var bitmap = new RenderTargetBitmap((int)surface.ActualWidth, (int)surface.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(surface.ActualWidth * dpi / 96), (int)Math.Ceiling(surface.ActualHeight * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
         bitmap.Render(surface);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));

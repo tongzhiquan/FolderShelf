@@ -18,6 +18,7 @@ dotnet publish $project -c Release -r $Runtime --self-contained ($SelfContained.
     -p:IncludeNativeLibrariesForSelfExtract=true -p:UseArtifactsOutput=true "-p:ArtifactsPath=$buildArtifacts" -o $destination --nologo
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
 Copy-Item -LiteralPath (Join-Path $repoRoot 'README.md') -Destination (Join-Path $destination 'README.md') -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $destination 'LICENSE') -Force
 $archive = "$destination.zip"
 Compress-Archive -Path (Join-Path $destination '*') -DestinationPath $archive -Force
 Get-Item -LiteralPath (Join-Path $destination 'FolderShelf.exe'), $archive | Select-Object FullName, Length

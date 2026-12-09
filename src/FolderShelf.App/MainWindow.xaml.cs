@@ -51,6 +51,7 @@ public partial class MainWindow : Window
             if (_dirty) StatusLabel.Text = "有未保存的更改，请导出或重试保存";
         };
         Refresh();
+        Deactivated += (_, _) => FinishCanvasDrag();
         if (!_canSave) Status("自动保存已关闭，请检查或恢复备份");
         if (loaded.Warning != null) Loaded += (_, _) => MessageBox.Show(this, loaded.Warning, "数据恢复", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -134,7 +135,8 @@ public partial class MainWindow : Window
         SearchPlaceholder.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearSearch.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         EmptyPanel.Visibility = _visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyTitle.Text = searching ? "没有匹配的收藏" : "暂无收藏";
+        EmptyTitle.Text = searching ? "没有匹配的收藏" : "拖入文件夹，开始收藏";
+        EmptyDescription.Text = searching ? "换个关键词，或清除搜索" : "也可以点击下方按钮添加";
         EmptyAddButton.Visibility = searching ? Visibility.Collapsed : Visibility.Visible;
         var canvas = _library.View == ShelfView.Canvas;
         ItemsScroll.HorizontalScrollBarVisibility = canvas ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
@@ -358,7 +360,7 @@ public partial class MainWindow : Window
         var border = (Border)sender;
         var favorite = (Favorite)border.Tag;
         border.Focus();
-        if (e.ClickCount == 2) { _dragFavorite = null; await OpenFavorite(favorite); e.Handled = true; return; }
+        if (e.ClickCount == 2) { if (border is CanvasCard card) card.ReleasePress(); _dragFavorite = null; await OpenFavorite(favorite); e.Handled = true; return; }
         _dragStart = e.GetPosition(this);
         _canvasOffset = e.GetPosition(border);
         _dragFavorite = favorite;
@@ -376,6 +378,7 @@ public partial class MainWindow : Window
             if (!_canvasDragging)
             {
                 _canvasDragging = true;
+                if (_dragBorder is CanvasCard card) card.SetDragging(true);
                 _dragBorder?.CaptureMouse();
                 if (Ancestor<ContentPresenter>(_dragBorder) is { } presenter) Panel.SetZIndex(presenter, 10);
             }
@@ -393,8 +396,8 @@ public partial class MainWindow : Window
         {
             var id = _dragFavorite.Id;
             _dragFavorite = null;
-            DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(FavoriteFormat, id.ToString()), DragDropEffects.Move);
-            _dragBorder = null;
+            try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(FavoriteFormat, id.ToString()), DragDropEffects.Move); }
+            finally { FinishCanvasDrag(); }
         }
         e.Handled = true;
     }
@@ -407,6 +410,7 @@ public partial class MainWindow : Window
         _canvasDragging = false;
         if (_dragBorder != null)
         {
+            if (_dragBorder is CanvasCard card) card.SetDragging(false);
             if (Ancestor<ContentPresenter>(_dragBorder) is { } presenter) Panel.SetZIndex(presenter, 0);
             if (_dragBorder.IsMouseCaptured) _dragBorder.ReleaseMouseCapture();
         }

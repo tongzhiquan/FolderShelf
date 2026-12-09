@@ -6,8 +6,10 @@
     <AssemblyName>FolderShelf</AssemblyName>
     <RootNamespace>FolderShelf.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.1.0</Version>
+    <ApplicationIcon>Assets/App.ico</ApplicationIcon>
+    <Version>1.1.2</Version>
     <Description>目录收藏 · 轻巧的 Windows 文件夹收藏夹</Description>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../FolderShelf.Core/FolderShelf.Core.csproj" /></ItemGroup>
+  <ItemGroup><Resource Include="Assets/App.ico" /></ItemGroup>
 </Project>

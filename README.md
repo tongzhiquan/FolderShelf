@@ -8,6 +8,7 @@
 - 用多层分组管理收藏，并单独查看、搜索或整理未分组项目。
 - 紧凑列表显示名称和路径；展开列表额外显示完整路径和备注。
 - 自由画布支持拖动定位及自动保存，也可以一键整理为网格。
+- 画布卡片提供悬停、按下和选中高亮，拖动时显示移动光标。
 - 拖动文件夹可导入；拖动收藏和分组可调整顺序、移动或嵌套。
 - 本地自动保存、上一版备份、损坏恢复以及 JSON 导入和导出。
 
@@ -45,6 +46,12 @@ powershell -ExecutionPolicy Bypass -File scripts/publish.ps1 -SelfContained
 ```
 
 默认产物位于 `artifacts/`，该目录已加入 Git 忽略规则。目标运行平台可用 `-Runtime win-x64` 或 `-Runtime win-arm64` 指定。
+
+应用图标的可编辑矢量源位于 `src/FolderShelf.App/Assets/AppIcon.xaml`，修改后用以下命令重新生成多尺寸 ICO：
+
+```powershell
+powershell -NoProfile -STA -File scripts/build-icon.ps1
+```
 
 ## 项目结构
 

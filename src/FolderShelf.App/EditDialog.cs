@@ -57,13 +57,15 @@ public sealed class EditDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         var root = new StackPanel { Margin = new(28) };
-        Content = root;
+        var surface = new Grid { Background = Brushes.White };
+        surface.Children.Add(root);
+        Content = surface;
         root.Children.Add(new TextBlock { Text = Title, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new(0, 0, 0, 8) });
         if (!groupMode)
         {
             Label(root, "文件夹路径");
             var row = new DockPanel();
-            var browse = new Button { Content = "浏览…", Margin = new(8, 0, 0, 0), Padding = new(12, 7, 12, 7) };
+            var browse = new Button { Content = "浏览…", Margin = new(8, 0, 0, 0), Padding = new(12, 6, 12, 6), Height = 36 };
             browse.Click += (_, _) => Browse();
             DockPanel.SetDock(browse, Dock.Right);
             row.Children.Add(browse);
@@ -101,6 +103,8 @@ public sealed class EditDialog : Window
             _note.Height = 66;
             _note.AcceptsReturn = true;
             _note.TextWrapping = TextWrapping.Wrap;
+            _note.VerticalContentAlignment = VerticalAlignment.Top;
+            _note.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _note.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, "备注");
             root.Children.Add(_note);
         }
@@ -141,7 +145,7 @@ public sealed class EditDialog : Window
 
     private async void Save()
     {
-        var root = (StackPanel)Content;
+        var root = (StackPanel)((Grid)Content).Children[0];
         root.IsEnabled = false;
         try
         {

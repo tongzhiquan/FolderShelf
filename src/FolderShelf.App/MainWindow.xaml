@@ -1,4 +1,4 @@
-<Window x:Class="FolderShelf.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window x:Class="FolderShelf.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:FolderShelf.App"
         Title="目录收藏" Style="{StaticResource {x:Type Window}}" Width="1180" Height="780" MinWidth="960" MinHeight="640" WindowStartupLocation="CenterScreen"
         PreviewKeyDown="Window_KeyDown" Closing="Window_Closing" AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop">
   <Window.Resources>
@@ -8,6 +8,16 @@
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F7F9FD"/></Trigger>
         <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Background" Value="#EFF3FE"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="CanvasCardStyle" TargetType="local:CanvasCard">
+      <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#E1E5EC"/>
+      <Setter Property="BorderThickness" Value="1"/><Setter Property="Cursor" Value="Hand"/>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F7F9FF"/><Setter Property="BorderBrush" Value="#9AACEE"/></Trigger>
+        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Background" Value="#F0F4FF"/><Setter Property="BorderBrush" Value="#4361D9"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#E5ECFF"/><Setter Property="BorderBrush" Value="#4361D9"/></Trigger>
+        <Trigger Property="IsDragging" Value="True"><Setter Property="Background" Value="#E5ECFF"/><Setter Property="BorderBrush" Value="#4361D9"/><Setter Property="Cursor" Value="SizeAll"/></Trigger>
       </Style.Triggers>
     </Style>
     <DataTemplate x:Key="CompactTemplate">
@@ -44,7 +54,7 @@
       </Border>
     </DataTemplate>
     <DataTemplate x:Key="CanvasItemTemplate">
-      <Border Width="246" Height="156" Margin="0,0,16,16" Background="White" BorderBrush="#E1E5EC" BorderThickness="1" CornerRadius="8" Padding="16"
+      <local:CanvasCard Style="{StaticResource CanvasCardStyle}" Width="246" Height="156" Margin="0,0,16,16" CornerRadius="8" Padding="16"
               Tag="{Binding}" Focusable="True" MouseLeftButtonDown="Favorite_MouseDown" MouseMove="Favorite_MouseMove" MouseLeftButtonUp="Favorite_MouseUp"
               LostMouseCapture="Favorite_LostCapture" KeyDown="Favorite_KeyDown" AllowDrop="True" DragOver="Favorite_DragOver" DragLeave="Favorite_DragLeave" Drop="Favorite_Drop">
         <Grid>
@@ -56,7 +66,7 @@
           <TextBlock Grid.Row="3" Text="{Binding Note}" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" Margin="0,0,52,0" VerticalAlignment="Center"/>
           <Button Grid.Row="3" Content="打开" HorizontalAlignment="Right" Style="{StaticResource SubtleButton}" Foreground="{StaticResource Accent}" Padding="8,4" Click="OpenFavorite_Click"/>
         </Grid>
-      </Border>
+      </local:CanvasCard>
     </DataTemplate>
   </Window.Resources>
   <Grid Background="White">
@@ -64,7 +74,10 @@
     <Border Background="#F5F6F9" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
       <Grid Margin="12,24,12,14">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock Text="目录收藏" FontSize="19" FontWeight="SemiBold" Margin="14,0,0,27"/>
+        <StackPanel Orientation="Horizontal" Margin="12,0,0,27">
+          <Image Source="{StaticResource AppMark}" Width="25" Height="25" Margin="0,0,9,0"/>
+          <TextBlock Text="目录收藏" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </StackPanel>
         <StackPanel Grid.Row="1">
           <Button x:Name="AllButton" Style="{StaticResource NavigationButton}" Click="All_Click" Margin="0,0,0,3" AllowDrop="True" DragOver="All_DragOver" Drop="All_Drop" ToolTip="全部收藏；拖入分组可移至顶层" AutomationProperties.Name="全部收藏">
             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -98,7 +111,7 @@
       <Grid Grid.Row="1" Margin="0,22,0,16" Height="36">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Grid Margin="0,0,16,0">
-          <TextBox x:Name="SearchBox" TextChanged="Search_Changed" Padding="32,7,30,7" Background="#FAFBFD" ToolTip="搜索名称、路径、备注 · Ctrl+F" AutomationProperties.Name="搜索收藏"/>
+          <TextBox x:Name="SearchBox" TextChanged="Search_Changed" Padding="32,6,30,6" Background="#FAFBFD" ToolTip="搜索名称、路径、备注 · Ctrl+F" AutomationProperties.Name="搜索收藏"/>
           <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource Muted}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
           <TextBlock x:Name="SearchPlaceholder" Text="搜索收藏" Foreground="#939AAA" Margin="32,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
           <Button x:Name="ClearSearch" Content="×" HorizontalAlignment="Right" Padding="9,0" Margin="2" Style="{StaticResource SubtleButton}" Click="ClearSearch_Click" Visibility="Collapsed" AutomationProperties.Name="清除搜索"/>
@@ -114,10 +127,16 @@
       </Grid>
       <Grid Grid.Row="2">
         <ScrollViewer x:Name="ItemsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0"><ItemsControl x:Name="FavoriteItems" AllowDrop="True" Background="Transparent"/></ScrollViewer>
-        <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,60">
-          <TextBlock x:Name="EmptyTitle" Text="暂无收藏" FontSize="15" Foreground="{StaticResource Muted}" HorizontalAlignment="Center"/>
-          <Button x:Name="EmptyAddButton" Content="添加文件夹" Style="{StaticResource SubtleButton}" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" Margin="0,10,0,0" Click="AddFavorite_Click"/>
-        </StackPanel>
+        <Border x:Name="EmptyPanel" Background="#FAFBFE" BorderBrush="#E5EAF5" BorderThickness="1" CornerRadius="10" Margin="0,0,4,0" AllowDrop="True">
+          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+            <Border Width="74" Height="64" Background="#EDF1FC" CornerRadius="16" Margin="0,0,0,18">
+              <Path Data="{StaticResource FolderGeometry}" Width="32" Height="27" Stretch="Uniform" Fill="#8B9EDB"/>
+            </Border>
+            <TextBlock x:Name="EmptyTitle" Text="拖入文件夹，开始收藏" FontSize="16" Foreground="#505C78" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+            <TextBlock x:Name="EmptyDescription" Text="也可以点击下方按钮添加" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,9,0,0" HorizontalAlignment="Center"/>
+            <Button x:Name="EmptyAddButton" Content="＋  添加文件夹" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Center" Margin="0,20,0,0" Click="AddFavorite_Click"/>
+          </StackPanel>
+        </Border>
       </Grid>
       <Border x:Name="StatusPanel" Grid.Row="2" Background="#F0F3FC" BorderBrush="#DCE3F8" BorderThickness="1" CornerRadius="6" Padding="12,8" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,4" MaxWidth="560" Visibility="Collapsed">
         <TextBlock x:Name="StatusLabel" Foreground="#596786" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
