@@ -41,6 +41,7 @@ public partial class MainWindow : Window
         var loaded = _store.Load();
         _library = loaded.Library;
         _canSave = loaded.CanSave;
+        Topmost = _library.Preferences.AlwaysOnTop;
         Width = Math.Min(_library.WindowWidth, SystemParameters.WorkArea.Width);
         Height = Math.Min(_library.WindowHeight, SystemParameters.WorkArea.Height);
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); RefreshItems(); };
@@ -268,6 +269,41 @@ public partial class MainWindow : Window
     }
 
     private void AddFavorite_Click(object sender, RoutedEventArgs e) => EditFavorite(null);
+
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SettingsDialog(this, _library.Preferences);
+        dialog.ShowDialog();
+        if (dialog.Saved) ApplyPreferences(dialog.Preferences);
+    }
+
+    internal void ApplyPreferences(UserPreferences preferences)
+    {
+        _library.Preferences = preferences.Copy();
+        _library.Preferences.Validate();
+        Topmost = _library.Preferences.AlwaysOnTop;
+        Changed("设置已保存");
+    }
+
+    private void CheckPaths_Click(object sender, RoutedEventArgs e)
+    {
+        if (_library.Favorites.Count == 0) { Status("暂无需要检测的收藏"); return; }
+        var targets = _library.Favorites.Select(f => new PathTarget(f.Id, f.Name, f.Path)).ToArray();
+        var dialog = new PathCheckDialog(this, targets, _library.Preferences.PathCheckTimeoutSeconds);
+        dialog.ShowDialog();
+        if (dialog.FavoriteIdToEdit is { } id && _library.Favorites.FirstOrDefault(f => f.Id == id) is { } favorite) EditFavorite(favorite);
+    }
+
+    internal bool RemoveFavorite(Favorite favorite)
+    {
+        var stored = _library.Favorites.FirstOrDefault(f => f.Id == favorite.Id);
+        if (stored == null) return false;
+        if (_library.Preferences.ConfirmRemoval && MessageBox.Show(this, $"移除“{stored.Name}”的收藏？\n磁盘上的文件夹不受影响。", "移除收藏",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
+        _library.Favorites.Remove(stored);
+        Changed("已移除收藏，原目录不受影响");
+        return true;
+    }
     private void EditFavorite_Click(object sender, RoutedEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is Favorite favorite) EditFavorite(favorite);
@@ -316,7 +352,7 @@ public partial class MainWindow : Window
 
     private void DeleteGroup(FolderGroup group)
     {
-        if (MessageBox.Show(this, $"删除“{group.Name}”及其子分组？\n收藏会移至上级分组，磁盘上的文件夹不受影响。", "删除分组", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(this, $"删除“{group.Name}”及其子分组？\n收藏会移至上级分组，磁盘上的文件夹不受影响。", "删除分组", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         _library.RemoveGroup(group.Id);
         Changed("已删除分组并保留收藏");
     }
@@ -437,6 +473,18 @@ public partial class MainWindow : Window
         var favorite = (Favorite)((Border)sender).Tag;
         if (e.Key == Key.Enter) { await OpenFavorite(favorite); e.Handled = true; }
         if (e.Key == Key.F2) { EditFavorite(favorite); e.Handled = true; }
+        if (e.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) RemoveFavorite(favorite);
+        }
+    }
+
+    private void GroupTree_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Delete || Keyboard.Modifiers != ModifierKeys.None || GroupTree.SelectedItem is not TreeViewItem { Tag: FolderGroup group }) return;
+        e.Handled = true;
+        if (!e.IsRepeat) DeleteGroup(group);
     }
 
     private static bool DragId(IDataObject data, string format, out Guid id)
@@ -570,7 +618,10 @@ public partial class MainWindow : Window
             // Capture before async directory checks: TranslatePoint already includes
             // scroll offsets, and later pointer movement must not change the drop.
             canvasOrigin = TranslatePoint(windowPosition, FavoriteItems);
-            columns = Math.Max(1, (int)((ItemsScroll.ViewportWidth - viewportPoint.X) / 264));
+            if (_library.Preferences.DropAlignment == CanvasDropAlignment.Center)
+                canvasOrigin = new Point(Math.Max(0, canvasOrigin.Value.X - 123), Math.Max(0, canvasOrigin.Value.Y - 78));
+            var viewportOrigin = FavoriteItems.TranslatePoint(canvasOrigin.Value, ItemsScroll);
+            columns = Math.Max(1, (int)((ItemsScroll.ViewportWidth - viewportOrigin.X) / 264));
         }
         return AddPaths(paths, CurrentGroup, canvasOrigin, columns);
     }
@@ -616,7 +667,7 @@ public partial class MainWindow : Window
         AddMenu(menu, "重试保存", () => { if (Save()) Status("全部更改已保存"); });
         menu.Items.Add(new Separator());
         AddMenu(menu, "使用帮助与快捷键", () => MessageBox.Show(this,
-            "Ctrl+N　收藏文件夹\nCtrl+G　新建分组\nCtrl+F　搜索收藏\nEsc　清空搜索\n\n双击或 Enter 打开，F2 编辑。\n\n紧凑：名称和路径显示在同一行。\n展开：显示完整路径与备注。\n列表：拖到另一收藏前排序，拖到左侧分组移动。\n画布：自由拖动定位；Shift+拖动可移入分组。\n分组：拖到目标分组内嵌套，拖到目标顶部边缘排序。\n拖到“未分组”可移出分组；拖到“全部收藏”也可将分组移至顶层。\n右键分组可编辑或删除；删除分组会保留收藏。", "使用帮助"));
+            "Ctrl+N　收藏文件夹\nCtrl+G　新建分组\nCtrl+F　搜索收藏\nEsc　清空搜索\n\n双击或 Enter 打开，F2 编辑，Delete 移除选中收藏或分组。\n\n紧凑：名称和路径显示在同一行。\n展开：显示完整路径与备注。\n列表：拖到另一收藏前排序，拖到左侧分组移动。\n画布：自由拖动定位；Shift+拖动可移入分组。\n设置：选择鼠标对准卡片中心或左上角，配置删除确认、置顶和检测超时。\n检测路径：检查所有收藏，区分已不存在与暂时不可访问。\n分组：拖到目标分组内嵌套，拖到目标顶部边缘排序。\n拖到“未分组”可移出分组；拖到“全部收藏”也可将分组移至顶层。\n删除分组会保留收藏。", "使用帮助"));
         menu.IsOpen = true;
     }
 
@@ -645,6 +696,7 @@ public partial class MainWindow : Window
             _store.Save(imported);
             _canSave = true;
             _library = imported;
+            Topmost = _library.Preferences.AlwaysOnTop;
             _dirty = false;
             SearchBox.Clear();
             Refresh();

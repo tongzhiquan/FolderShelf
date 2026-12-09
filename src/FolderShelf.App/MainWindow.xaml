@@ -94,8 +94,12 @@
           <Button DockPanel.Dock="Right" Content="＋" Style="{StaticResource SubtleButton}" Padding="5,0" FontSize="17" Click="AddGroup_Click" ToolTip="新建分组 · Ctrl+G" AutomationProperties.Name="新建分组"/>
           <TextBlock Text="分组" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
         </DockPanel>
-        <TreeView x:Name="GroupTree" Grid.Row="3" Background="Transparent" BorderThickness="0" SelectedItemChanged="Group_Selected" PreviewMouseLeftButtonDown="Tree_MouseDown" PreviewMouseMove="Tree_MouseMove" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
-        <Button Grid.Row="4" Content="备份与数据" Style="{StaticResource SubtleButton}" HorizontalContentAlignment="Left" Margin="0,12,0,0" Click="DataMenu_Click"/>
+        <TreeView x:Name="GroupTree" Grid.Row="3" Background="Transparent" BorderThickness="0" SelectedItemChanged="Group_Selected" PreviewMouseLeftButtonDown="Tree_MouseDown" PreviewMouseMove="Tree_MouseMove" KeyDown="GroupTree_KeyDown" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+        <StackPanel Grid.Row="4" Margin="0,12,0,0">
+          <Button x:Name="CheckPathsButton" Content="检测路径" Style="{StaticResource SubtleButton}" HorizontalContentAlignment="Left" Click="CheckPaths_Click"/>
+          <Button Content="备份与数据" Style="{StaticResource SubtleButton}" HorizontalContentAlignment="Left" Click="DataMenu_Click"/>
+          <Button x:Name="SettingsButton" Content="设置" Style="{StaticResource SubtleButton}" HorizontalContentAlignment="Left" Click="Settings_Click"/>
+        </StackPanel>
       </Grid>
     </Border>
     <Grid Grid.Column="1" Margin="28,25,28,20">

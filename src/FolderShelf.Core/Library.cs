@@ -30,6 +30,7 @@ public sealed class Library
     public List<Favorite> Favorites { get; set; } = [];
     public ShelfView View { get; set; } = ShelfView.List;
     public bool CompactList { get; set; } = true;
+    public UserPreferences Preferences { get; set; } = new();
     public Guid? SelectedGroupId { get; set; }
     public double WindowWidth { get; set; } = 1180;
     public double WindowHeight { get; set; } = 780;
@@ -167,6 +168,8 @@ public sealed class Library
     public void Validate()
     {
         if (Version != 1) throw new InvalidDataException("不支持此版本的收藏文件。");
+        Preferences ??= new();
+        Preferences.Validate();
         if (Groups == null || Favorites == null || Groups.Any(g => g == null) || Favorites.Any(f => f == null))
             throw new InvalidDataException("收藏文件内容不完整。");
         if (Groups.Count > 10000 || Favorites.Count > 100000) throw new InvalidDataException("收藏文件过大。");

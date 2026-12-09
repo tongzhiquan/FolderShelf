@@ -191,6 +191,71 @@ try
             Reject(() => l.AddFavorite(Path.Combine(tempRoot, "bad-position"), "bad", "", null, point), "invalid position accepted");
         Check(l.Favorites.Count == 0, "rejected positions changed the library");
     });
+    Test("Preferences default safely for old files and persist without a schema change", () =>
+    {
+        var store = new LibraryStore(Path.Combine(tempRoot, "preferences.json"));
+        File.WriteAllText(store.FilePath, "{\"Version\":1,\"Groups\":[],\"Favorites\":[]}");
+        var l = store.Read(store.FilePath);
+        Check(l.Preferences is { DropAlignment: CanvasDropAlignment.Center, ConfirmRemoval: true, AlwaysOnTop: false, PathCheckTimeoutSeconds: 5 }, "legacy file lacks safe preferences");
+        l.Preferences = new() { DropAlignment = CanvasDropAlignment.TopLeft, ConfirmRemoval = false, AlwaysOnTop = true, PathCheckTimeoutSeconds = 10 };
+        store.Save(l); var copy = store.Read(store.FilePath);
+        Check(copy.Version == 1 && copy.Preferences is { DropAlignment: CanvasDropAlignment.TopLeft, ConfirmRemoval: false, AlwaysOnTop: true, PathCheckTimeoutSeconds: 10 }, "preferences lost on roundtrip");
+        copy.Preferences.DropAlignment = (CanvasDropAlignment)999; copy.Preferences.PathCheckTimeoutSeconds = -1; copy.Validate();
+        Check(copy.Preferences.DropAlignment == CanvasDropAlignment.Center && copy.Preferences.PathCheckTimeoutSeconds == 5, "invalid settings not repaired");
+        File.WriteAllText(store.FilePath, "{\"Version\":1,\"Groups\":[],\"Favorites\":[],\"Preferences\":null}");
+        Check(store.Read(store.FilePath).Preferences.ConfirmRemoval, "null preferences not restored");
+    });
+    Test("Path detection distinguishes accessible folders, missing paths and ordinary files", () =>
+    {
+        var file = Path.Combine(tempRoot, "ordinary.txt"); File.WriteAllText(file, "data");
+        Check(PathHealthChecker.Probe(tempRoot).Health == PathHealth.Available, "existing folder marked missing");
+        Check(PathHealthChecker.Probe(Path.Combine(tempRoot, "no-such-folder", "child")).Health == PathHealth.Missing, "missing folder not detected");
+        Check(PathHealthChecker.Probe(file).Health == PathHealth.Missing, "ordinary file treated as a folder");
+        var targets = new[] { new PathTarget(Guid.NewGuid(), "folder", tempRoot), new PathTarget(Guid.NewGuid(), "file", file) };
+        var result = new PathHealthChecker().CheckAsync(targets, TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        Check(result.Count == 2 && result[0].Target.Id == targets[0].Id && result[1].Health == PathHealth.Missing, "scan result order or IDs lost");
+        Check(File.ReadAllText(file) == "data", "path scan modified file data");
+    });
+    Test("Path detection reports access errors as uncertain instead of missing", () =>
+    {
+        var checker = new PathHealthChecker(_ => throw new UnauthorizedAccessException("denied"));
+        var result = checker.CheckAsync([new(Guid.NewGuid(), "restricted", tempRoot)], TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+        Check(result.Single().Health == PathHealth.Unavailable, "permission error treated as a missing directory");
+    });
+    Test("Slow path detection times out with bounded outstanding system probes", () =>
+    {
+        using var release = new ManualResetEventSlim(false);
+        var active = 0; var maximum = 0; var finished = 0;
+        var checker = new PathHealthChecker(_ =>
+        {
+            var count = Interlocked.Increment(ref active); int observed;
+            do { observed = maximum; } while (count > observed && Interlocked.CompareExchange(ref maximum, count, observed) != observed);
+            try { release.Wait(TimeSpan.FromSeconds(5)); return new(PathHealth.Available, "ok"); }
+            finally { Interlocked.Decrement(ref active); Interlocked.Increment(ref finished); }
+        });
+        try
+        {
+            var targets = Enumerable.Range(0, 12).Select(i => new PathTarget(Guid.NewGuid(), "slow " + i, tempRoot)).ToArray();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var result = checker.CheckAsync(targets, TimeSpan.FromMilliseconds(100)).GetAwaiter().GetResult();
+            Check(watch.Elapsed < TimeSpan.FromSeconds(3) && maximum <= 4, "slow scan blocked or exceeded concurrency limit");
+            Check(result.Count(r => r.Health == PathHealth.TimedOut) == 4 && result.Count(r => r.Health == PathHealth.NotChecked) == 8, "slow probes marked missing or unbounded work launched");
+        }
+        finally { release.Set(); SpinWait.SpinUntil(() => Volatile.Read(ref finished) == 4, TimeSpan.FromSeconds(3)); }
+    });
+    Test("Path detection can be cancelled while a system probe is blocked", () =>
+    {
+        using var release = new ManualResetEventSlim(false); using var started = new ManualResetEventSlim(false); using var cancel = new CancellationTokenSource();
+        var finished = false;
+        var checker = new PathHealthChecker(_ => { started.Set(); try { release.Wait(TimeSpan.FromSeconds(5)); return new(PathHealth.Available, "ok"); } finally { Volatile.Write(ref finished, true); } });
+        try
+        {
+            var task = checker.CheckAsync([new(Guid.NewGuid(), "slow", tempRoot)], TimeSpan.FromSeconds(5), cancellationToken: cancel.Token);
+            Check(started.Wait(TimeSpan.FromSeconds(2)), "probe not started"); cancel.Cancel();
+            try { task.GetAwaiter().GetResult(); throw new Exception("cancellation ignored"); } catch (OperationCanceledException) { }
+        }
+        finally { release.Set(); SpinWait.SpinUntil(() => Volatile.Read(ref finished), TimeSpan.FromSeconds(3)); }
+    });
     Console.WriteLine($"{passed} tests passed.");
 }
 finally { Directory.Delete(tempRoot, true); }

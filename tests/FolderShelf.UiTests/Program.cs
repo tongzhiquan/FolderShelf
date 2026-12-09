@@ -45,6 +45,7 @@ internal static class Program
 
             CheckCanvasStartup(temp, args.FirstOrDefault());
             CheckCanvasFolderDrop(temp, args.FirstOrDefault());
+            CheckSettingsAndManagement(temp, args.FirstOrDefault());
 
             var data = new Library();
             var work = data.AddGroup("工作项目");
@@ -347,6 +348,7 @@ internal static class Program
         var source = Path.Combine(folder, "dropped-folder");
         Directory.CreateDirectory(source);
         var data = new Library { View = ShelfView.Canvas };
+        data.Preferences.DropAlignment = CanvasDropAlignment.TopLeft;
         var hiddenGroup = data.AddGroup("其他分组");
         var targetGroup = data.AddGroup("拖入目标");
         data.SelectedGroupId = targetGroup.Id;
@@ -455,6 +457,115 @@ internal static class Program
             window.Show(); window.UpdateLayout(); Pump();
             Check(Saved(scrolledSource).X == scrolledFavorite.X && Saved(scrolledSource).Y == scrolledFavorite.Y && Saved(distant.Path).X == 1800,
                 "Saved drop positions and preexisting canvas positions survive another restart");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void CheckSettingsAndManagement(string tempRoot, string? screenshots)
+    {
+        var folder = Path.Combine(tempRoot, "settings-management");
+        Directory.CreateDirectory(folder);
+        var data = new Library { View = ShelfView.Canvas };
+        data.AddFavorite(Path.Combine(folder, "distant"), "远处收藏", "", null, (1600, 1200));
+        var store = new LibraryStore(Path.Combine(folder, "library.json")); store.Save(data);
+        var window = new MainWindow(folder);
+        try
+        {
+            window.Show(); window.UpdateLayout(); Pump();
+            Check(window.FindName("SettingsButton") is Button && window.FindName("CheckPathsButton") is Button, "Sidebar exposes settings and path detection entries");
+            var scroll = (ScrollViewer)window.FindName("ItemsScroll");
+            scroll.ScrollToHorizontalOffset(240); scroll.ScrollToVerticalOffset(150); window.UpdateLayout(); Pump();
+            var centerSource = Directory.CreateDirectory(Path.Combine(folder, "center-drop")).FullName;
+            var release = new Point(300, 190);
+            var expectedCenter = new Point(scroll.HorizontalOffset + release.X - 123, scroll.VerticalOffset + release.Y - 78);
+            var drop = window.DropFoldersAsync([centerSource], scroll.TranslatePoint(release, window));
+            PumpUntil(() => drop.IsCompleted); drop.GetAwaiter().GetResult(); window.UpdateLayout(); Pump();
+            var centered = store.Load().Library.Favorites.Single(f => f.Path == centerSource);
+            Check(centered.X == expectedCenter.X && centered.Y == expectedCenter.Y, "Default center alignment includes scroll offsets and half the visible card size");
+            var items = (ItemsControl)window.FindName("FavoriteItems");
+            var card = Visuals<CanvasCard>(items).Single(c => ((Favorite)c.Tag).Id == centered.Id);
+            Check((card.TranslatePoint(new Point(123, 78), scroll) - release).Length < 1, "Dropped card center visually matches the release point");
+
+            scroll.ScrollToHorizontalOffset(0); scroll.ScrollToVerticalOffset(0); window.UpdateLayout(); Pump();
+            var edgeSource = Directory.CreateDirectory(Path.Combine(folder, "center-edge")).FullName;
+            drop = window.DropFoldersAsync([edgeSource], scroll.TranslatePoint(new Point(8, 8), window));
+            PumpUntil(() => drop.IsCompleted); drop.GetAwaiter().GetResult();
+            Check(store.Load().Library.Favorites.Single(f => f.Path == edgeSource) is { X: 0, Y: 0 }, "Center placement clamps at the nonnegative canvas boundary");
+
+            var original = store.Load().Library.Preferences;
+            var settings = new SettingsDialog(window, original);
+            settings.Show(); settings.UpdateLayout(); Pump();
+            var alignment = Visuals<ComboBox>(settings).Single(c => c.Name == "DropAlignmentBox");
+            alignment.SelectedIndex = 1;
+            Visuals<CheckBox>(settings).Single(c => c.Name == "ConfirmRemovalBox").IsChecked = false;
+            Visuals<CheckBox>(settings).Single(c => c.Name == "AlwaysOnTopBox").IsChecked = true;
+            var timeout = Visuals<ComboBox>(settings).Single(c => c.Name == "PathTimeoutBox");
+            timeout.SelectedItem = timeout.Items.Cast<ComboBoxItem>().Single(i => (int)i.Tag == 10);
+            settings.UpdateLayout(); Pump();
+            Snapshot(settings, screenshots, "settings.png");
+            Visuals<Button>(settings).Single(b => b.Name == "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(settings.Saved && original.DropAlignment == CanvasDropAlignment.Center, "Saving settings edits a copy until the owner applies it");
+            window.ApplyPreferences(settings.Preferences);
+            Check(window.Topmost && store.Load().Library.Preferences is { DropAlignment: CanvasDropAlignment.TopLeft, ConfirmRemoval: false, PathCheckTimeoutSeconds: 10 }, "Settings apply immediately and persist to the library");
+            var cancelled = new SettingsDialog(window, settings.Preferences);
+            cancelled.Show(); cancelled.UpdateLayout(); Pump();
+            Visuals<ComboBox>(cancelled).Single(c => c.Name == "DropAlignmentBox").SelectedIndex = 0;
+            cancelled.Close();
+            Check(!cancelled.Saved && store.Load().Library.Preferences.DropAlignment == CanvasDropAlignment.TopLeft, "Closing settings without saving leaves preferences unchanged");
+
+            var cornerSource = Directory.CreateDirectory(Path.Combine(folder, "corner-drop")).FullName;
+            drop = window.DropFoldersAsync([cornerSource], scroll.TranslatePoint(release, window));
+            PumpUntil(() => drop.IsCompleted); drop.GetAwaiter().GetResult(); window.UpdateLayout(); Pump();
+            Check(store.Load().Library.Favorites.Single(f => f.Path == cornerSource) is { X: 300, Y: 190 }, "Top-left placement remains configurable after saving settings");
+
+            var search = (TextBox)window.FindName("SearchBox");
+            var beforeDelete = store.Load().Library.Favorites.Count;
+            search.Focus();
+            search.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, Key.Delete) { RoutedEvent = Keyboard.KeyDownEvent });
+            Check(store.Load().Library.Favorites.Count == beforeDelete, "Delete in the search field never removes a favorite");
+            card = Visuals<CanvasCard>(items).Single(c => ((Favorite)c.Tag).Path == cornerSource);
+            card.Focus();
+            card.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, Key.Delete) { RoutedEvent = Keyboard.KeyDownEvent });
+            window.UpdateLayout(); Pump();
+            Check(store.Load().Library.Favorites.Count == beforeDelete - 1 && Directory.Exists(cornerSource), "Delete removes a focused card record while preserving its actual directory");
+            Click(window, "CompactButton");
+            var listRow = Visuals<Border>(items).Single(b => b.Tag is Favorite f && f.Path == edgeSource);
+            listRow.Focus();
+            listRow.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, Key.Delete) { RoutedEvent = Keyboard.KeyDownEvent });
+            Check(store.Load().Library.Favorites.Count == beforeDelete - 2 && Directory.Exists(edgeSource), "Delete also removes a focused list row without touching its directory");
+
+            var targets = new[] { new PathTarget(Guid.NewGuid(), "存在的目录", "available"), new PathTarget(Guid.NewGuid(), "已移动的目录", "missing"), new PathTarget(Guid.NewGuid(), "离线共享", "offline") };
+            var checker = new PathHealthChecker(path => new(path == "available" ? PathHealth.Available : path == "missing" ? PathHealth.Missing : PathHealth.Unavailable,
+                path == "missing" ? "目录路径已不存在" : path == "offline" ? "网络共享不可访问" : "目录可访问"));
+            var check = new PathCheckDialog(window, targets, 5, checker, autoStart: false);
+            check.Show(); check.UpdateLayout(); Pump();
+            var scan = check.ScanAsync(); PumpUntil(() => scan.IsCompleted); scan.GetAwaiter().GetResult(); check.UpdateLayout(); Pump();
+            var table = Visuals<DataGrid>(check).Single();
+            Check(table.Items.Count == 2 && table.Items.Cast<PathCheckRow>().Any(r => r.Result.Health == PathHealth.Missing) && table.Items.Cast<PathCheckRow>().Any(r => r.Result.Health == PathHealth.Unavailable), "Detection displays missing paths separately from inaccessible paths");
+            Visuals<CheckBox>(check).Single(c => c.Name == "OnlyIssuesBox").IsChecked = false; check.UpdateLayout(); Pump();
+            Check(table.Items.Count == 3 && Visuals<TextBlock>(check).Any(t => t.Text.Contains("已不存在 1")), "Detection can show all results with accurate status totals");
+            Snapshot(check, screenshots, "path-detection.png");
+            var beforeScan = File.ReadAllText(store.FilePath);
+            table.SelectedItem = table.Items.Cast<PathCheckRow>().Single(r => r.Result.Health == PathHealth.Missing);
+            Visuals<Button>(check).Single(b => b.Name == "EditCheckedButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(check.FavoriteIdToEdit == targets[1].Id, "Path detection returns the selected favorite for editing");
+            Check(File.ReadAllText(store.FilePath) == beforeScan, "Path detection never modifies the collection");
+
+            using var releaseProbe = new ManualResetEventSlim(false);
+            var slowCheck = new PathCheckDialog(window, targets.Take(1), 5, new PathHealthChecker(_ => { releaseProbe.Wait(TimeSpan.FromSeconds(5)); return new(PathHealth.Available, "ok"); }), autoStart: false);
+            try
+            {
+                slowCheck.Show(); slowCheck.UpdateLayout(); Pump();
+                var pendingScan = slowCheck.ScanAsync();
+                var stopButton = Visuals<Button>(slowCheck).Single(b => b.Name == "StopScanButton");
+                Check(stopButton.IsEnabled, "Path scan exposes an enabled stop action while waiting");
+                stopButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpUntil(() => pendingScan.IsCompleted); pendingScan.GetAwaiter().GetResult();
+                Check(Visuals<TextBlock>(slowCheck).Any(t => t.Text.StartsWith("已停止", StringComparison.Ordinal)) && !stopButton.IsEnabled, "Stopping a slow scan returns the UI to an idle cancelled state");
+            }
+            finally { releaseProbe.Set(); slowCheck.Close(); }
+            window.Close(); window = new MainWindow(folder); window.Show(); window.UpdateLayout(); Pump();
+            Check(window.Topmost && store.Load().Library.Preferences.DropAlignment == CanvasDropAlignment.TopLeft, "Restart restores window and drop alignment settings");
         }
         finally { window.Close(); }
     }
