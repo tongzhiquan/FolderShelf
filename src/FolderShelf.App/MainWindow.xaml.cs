@@ -140,6 +140,10 @@ public partial class MainWindow : Window
         EmptyAddButton.Visibility = searching ? Visibility.Collapsed : Visibility.Visible;
         var canvas = _library.View == ShelfView.Canvas;
         ItemsScroll.HorizontalScrollBarVisibility = canvas ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        // Explicit extents must stay anchored at the viewport origin. Stretch with
+        // an explicit Width/Height centers a smaller control inside its layout slot.
+        FavoriteItems.HorizontalAlignment = canvas ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        FavoriteItems.VerticalAlignment = canvas ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         FavoriteItems.ItemTemplate = (DataTemplate)FindResource(canvas ? "CanvasItemTemplate" : _library.CompactList ? "CompactTemplate" : "ExpandedTemplate");
         var panel = new FrameworkElementFactory(canvas ? typeof(Canvas) : typeof(StackPanel));
         FavoriteItems.ItemsPanel = new ItemsPanelTemplate(panel);
@@ -170,8 +174,17 @@ public partial class MainWindow : Window
 
     private void ResizeCanvas()
     {
-        FavoriteItems.Width = Math.Max(ItemsScroll.ViewportWidth > 0 ? ItemsScroll.ViewportWidth - 10 : 720, _visible.Count == 0 ? 0 : _visible.Max(f => f.X) + 280);
-        FavoriteItems.Height = Math.Max(ItemsScroll.ViewportHeight > 0 ? ItemsScroll.ViewportHeight - 10 : 420, _visible.Count == 0 ? 0 : _visible.Max(f => f.Y) + 210);
+        FavoriteItems.Width = Math.Max(ItemsScroll.ViewportWidth, _visible.Count == 0 ? 0 : _visible.Max(f => f.X) + 280);
+        FavoriteItems.Height = Math.Max(ItemsScroll.ViewportHeight, _visible.Count == 0 ? 0 : _visible.Max(f => f.Y) + 210);
+    }
+
+    private void ItemsScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        // A real viewport becomes available after the initial measure. Also follow
+        // window resizing and scrollbar changes, without reacting to extent-only
+        // changes on every drag or rebuilding any of the card controls.
+        if (e.OriginalSource == ItemsScroll && _library?.View == ShelfView.Canvas &&
+            (e.ViewportWidthChange != 0 || e.ViewportHeightChange != 0)) ResizeCanvas();
     }
 
     private static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex));
@@ -543,18 +556,43 @@ public partial class MainWindow : Window
     {
         if (e.Handled || e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
         e.Handled = true;
-        await AddPaths(paths, CurrentGroup);
+        await DropFoldersAsync(paths, e.GetPosition(this));
     }
 
-    private async Task AddPaths(string[] paths, Guid? groupId)
+    internal Task DropFoldersAsync(string[] paths, Point windowPosition)
+    {
+        Point? canvasOrigin = null;
+        var columns = 1;
+        var viewportPoint = TranslatePoint(windowPosition, ItemsScroll);
+        if (_library.View == ShelfView.Canvas && viewportPoint.X >= 0 && viewportPoint.Y >= 0 &&
+            viewportPoint.X < ItemsScroll.ViewportWidth && viewportPoint.Y < ItemsScroll.ViewportHeight)
+        {
+            // Capture before async directory checks: TranslatePoint already includes
+            // scroll offsets, and later pointer movement must not change the drop.
+            canvasOrigin = TranslatePoint(windowPosition, FavoriteItems);
+            columns = Math.Max(1, (int)((ItemsScroll.ViewportWidth - viewportPoint.X) / 264));
+        }
+        return AddPaths(paths, CurrentGroup, canvasOrigin, columns);
+    }
+
+    private async Task AddPaths(string[] paths, Guid? groupId, Point? canvasOrigin = null, int columns = 1)
     {
         Status("正在检查拖入的目录…");
+        var library = _library;
         var directories = await Task.Run(() => paths.Where(Directory.Exists).ToArray());
+        if (!ReferenceEquals(library, _library)) { Status("收藏列表已更换，请重新拖入文件夹"); return; }
         if (groupId != null && !_library.Groups.Any(g => g.Id == groupId)) groupId = null;
         var count = 0;
         foreach (var path in directories)
         {
-            try { _library.AddFavorite(path, "", "", groupId); count++; }
+            try
+            {
+                (double X, double Y)? position = canvasOrigin is { } origin
+                    ? (Math.Clamp(origin.X + count % columns * 264, 0, 100000), Math.Clamp(origin.Y + count / columns * 174, 0, 100000))
+                    : null;
+                _library.AddFavorite(path, "", "", groupId, position);
+                count++;
+            }
             catch (ArgumentException) { /* Existing favorites are intentionally skipped in a multi-folder drop. */ }
         }
         if (count > 0) Changed($"已添加 {count} 个收藏，跳过 {paths.Length - count} 个重复或无效目录");

@@ -99,15 +99,22 @@ public sealed class Library
         if (SelectedGroupId is { } selected && removed.Contains(selected)) SelectedGroupId = parent;
     }
 
-    public Favorite AddFavorite(string path, string name, string note, Guid? groupId)
+    public Favorite AddFavorite(string path, string name, string note, Guid? groupId, (double X, double Y)? position = null)
     {
         path = NormalizePath(path);
         if (Favorites.Any(f => string.Equals(NormalizePath(f.Path), path, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("这个目录已经收藏，可通过搜索找到它。");
-        var slot = 0;
-        while (Favorites.Any(f => Math.Abs(f.X - slot % 3 * 264) < 246 && Math.Abs(f.Y - slot / 3 * 174) < 156)) slot++;
+        if (position is { } requested && (!double.IsFinite(requested.X) || !double.IsFinite(requested.Y) ||
+            requested.X < 0 || requested.Y < 0 || requested.X > 100000 || requested.Y > 100000))
+            throw new ArgumentException("画布坐标无效。", nameof(position));
+        if (position == null)
+        {
+            var slot = 0;
+            while (Favorites.Any(f => Math.Abs(f.X - slot % 3 * 264) < 246 && Math.Abs(f.Y - slot / 3 * 174) < 156)) slot++;
+            position = (slot % 3 * 264, slot / 3 * 174);
+        }
         var favorite = new Favorite { Path = path, Name = name.Trim(), Note = note.Trim(), GroupId = groupId,
-            X = slot % 3 * 264, Y = slot / 3 * 174 };
+            X = position.Value.X, Y = position.Value.Y };
         if (favorite.Name.Length == 0) favorite.Name = System.IO.Path.GetFileName(path.TrimEnd('\\', '/'));
         if (favorite.Name.Length == 0) favorite.Name = path;
         Favorites.Add(favorite);

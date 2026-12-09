@@ -126,7 +126,7 @@
         <Button x:Name="ArrangeButton" Grid.Column="2" Content="整理" Style="{StaticResource SubtleButton}" Click="Arrange_Click" Margin="8,0,0,0" Visibility="Collapsed" ToolTip="整理当前画布"/>
       </Grid>
       <Grid Grid.Row="2">
-        <ScrollViewer x:Name="ItemsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0"><ItemsControl x:Name="FavoriteItems" AllowDrop="True" Background="Transparent"/></ScrollViewer>
+        <ScrollViewer x:Name="ItemsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0" ScrollChanged="ItemsScroll_ScrollChanged"><ItemsControl x:Name="FavoriteItems" AllowDrop="True" Background="Transparent"/></ScrollViewer>
         <Border x:Name="EmptyPanel" Background="#FAFBFE" BorderBrush="#E5EAF5" BorderThickness="1" CornerRadius="10" Margin="0,0,4,0" AllowDrop="True">
           <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
             <Border Width="74" Height="64" Background="#EDF1FC" CornerRadius="16" Margin="0,0,0,18">

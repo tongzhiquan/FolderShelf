@@ -43,6 +43,9 @@ internal static class Program
             Snapshot(window, args.FirstOrDefault(), "empty.png");
             window.Close();
 
+            CheckCanvasStartup(temp, args.FirstOrDefault());
+            CheckCanvasFolderDrop(temp, args.FirstOrDefault());
+
             var data = new Library();
             var work = data.AddGroup("工作项目");
             var nested = data.AddGroup("参考资料", work.Id);
@@ -249,11 +252,211 @@ internal static class Program
         Console.WriteLine("PASS " + description);
     }
 
+    private static void CheckCanvasStartup(string tempRoot, string? screenshots)
+    {
+        var folder = Path.Combine(tempRoot, "canvas-startup");
+        var data = new Library { View = ShelfView.Canvas };
+        var moving = data.AddFavorite(Path.Combine(tempRoot, "one"), "移动这张", "", null);
+        var stationary = data.AddFavorite(Path.Combine(tempRoot, "two"), "固定卡片", "", null);
+        moving.X = 30; moving.Y = 40;
+        stationary.X = 310; stationary.Y = 65;
+        var store = new LibraryStore(Path.Combine(folder, "library.json"));
+        store.Save(data);
+        // Reopen twice: this used to fail only on the first extent update of each window.
+        for (var run = 0; run < 2; run++)
+        {
+            var window = new MainWindow(folder);
+            try
+            {
+                window.Show(); window.UpdateLayout(); Pump();
+                var items = (ItemsControl)window.FindName("FavoriteItems");
+                var scroll = (ScrollViewer)window.FindName("ItemsScroll");
+                var card = Visuals<CanvasCard>(items).Single(c => ((Favorite)c.Tag).Id == stationary.Id);
+                bool ExtentMatchesContent() => items.Width == Math.Max(scroll.ViewportWidth, items.Items.Cast<Favorite>().Max(f => f.X) + 280) &&
+                    items.Height == Math.Max(scroll.ViewportHeight, items.Items.Cast<Favorite>().Max(f => f.Y) + 210);
+                var before = card.TranslatePoint(new Point(0, 0), scroll);
+                var savedBeforeLayout = File.ReadAllText(store.FilePath);
+                Console.WriteLine($"CANVAS before first resize: origin={items.TranslatePoint(new Point(), scroll)}, size={items.Width}x{items.Height}, viewport={scroll.ViewportWidth}x{scroll.ViewportHeight}, offset={scroll.HorizontalOffset},{scroll.VerticalOffset}");
+                Snapshot(window, screenshots, "canvas-startup-before.png");
+                // Invoke the production extent calculation from the drag handler;
+                // no native mouse input is needed to reproduce the layout shift.
+                void Resize()
+                {
+                    typeof(MainWindow).GetMethod("ResizeCanvas", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(window, null);
+                    window.UpdateLayout(); Pump();
+                }
+                Resize();
+                var after = card.TranslatePoint(new Point(0, 0), scroll);
+                Console.WriteLine($"CANVAS after first resize: origin={items.TranslatePoint(new Point(), scroll)}, size={items.Width}x{items.Height}, viewport={scroll.ViewportWidth}x{scroll.ViewportHeight}, offset={scroll.HorizontalOffset},{scroll.VerticalOffset}, stationary delta={after - before}");
+                Snapshot(window, screenshots, "canvas-startup-after.png");
+                Check((after - before).Length < 0.1, "Cold-start canvas keeps stationary cards fixed on the first drag extent update");
+                Check(items.TranslatePoint(new Point(), scroll) == new Point() && ExtentMatchesContent(),
+                    "Startup anchors the canvas at the origin and sizes it to the real viewport or card extents");
+                Check((before - new Point(stationary.X, stationary.Y)).Length < 1, "Reopened canvas displays saved coordinates without a centering offset");
+
+                window.Width += 80; window.Height += 50;
+                window.UpdateLayout(); Pump();
+                Check((card.TranslatePoint(new Point(), scroll) - before).Length < 0.1 && ExtentMatchesContent(),
+                    "Resizing a window updates canvas extents without shifting cards");
+
+                var movingModel = items.Items.Cast<Favorite>().Single(f => f.Id == moving.Id);
+                var movingCard = Visuals<CanvasCard>(items).Single(c => ((Favorite)c.Tag).Id == moving.Id);
+                var movingContainer = (ContentPresenter)items.ItemContainerGenerator.ContainerFromItem(movingModel);
+                var movingBefore = movingCard.TranslatePoint(new Point(), scroll);
+                movingModel.X += 28; movingModel.Y += 24;
+                Canvas.SetLeft(movingContainer, movingModel.X); Canvas.SetTop(movingContainer, movingModel.Y);
+                Resize();
+                var movingDelta = movingCard.TranslatePoint(new Point(), scroll) - movingBefore;
+                Check((card.TranslatePoint(new Point(), scroll) - before).Length < 0.1 && (movingDelta - new Vector(28, 24)).Length < 0.1,
+                    "Moving one canvas card changes only that card's screen position");
+
+                movingModel.X = scroll.ViewportWidth + 180; movingModel.Y = scroll.ViewportHeight + 120;
+                Canvas.SetLeft(movingContainer, movingModel.X); Canvas.SetTop(movingContainer, movingModel.Y);
+                Resize();
+                Check(scroll.ScrollableWidth > 0 && scroll.ScrollableHeight > 0 && (card.TranslatePoint(new Point(), scroll) - before).Length < 0.1,
+                    "Growing the canvas past the viewport adds scrollbars without shifting other cards");
+                scroll.ScrollToHorizontalOffset(80); scroll.ScrollToVerticalOffset(45);
+                window.UpdateLayout(); Pump();
+                var scrolled = card.TranslatePoint(new Point(), scroll);
+                Resize();
+                Check((card.TranslatePoint(new Point(), scroll) - scrolled).Length < 0.1 && scroll.HorizontalOffset == 80 && scroll.VerticalOffset == 45,
+                    "Repeated extent updates preserve a scrolled canvas viewport");
+                Check(File.ReadAllText(store.FilePath) == savedBeforeLayout && ((Favorite)card.Tag).X == stationary.X && ((Favorite)card.Tag).Y == stationary.Y,
+                    "Canvas layout synchronization does not write data or mutate stationary coordinates");
+
+                Click(window, "CompactButton");
+                Check(items.HorizontalAlignment == HorizontalAlignment.Stretch && items.VerticalAlignment == VerticalAlignment.Stretch && double.IsNaN(items.Width),
+                    "Returning to a list restores automatic stretched layout");
+                Click(window, "CanvasButton");
+                // The second run reloads the saved large, scrollable canvas.
+            }
+            finally { window.Close(); }
+        }
+    }
+
     private static void Click(Window window, string name)
     {
         ((Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         window.UpdateLayout();
         Pump();
+    }
+
+    private static void CheckCanvasFolderDrop(string tempRoot, string? screenshots)
+    {
+        var folder = Path.Combine(tempRoot, "canvas-drop");
+        var source = Path.Combine(folder, "dropped-folder");
+        Directory.CreateDirectory(source);
+        var data = new Library { View = ShelfView.Canvas };
+        var hiddenGroup = data.AddGroup("其他分组");
+        var targetGroup = data.AddGroup("拖入目标");
+        data.SelectedGroupId = targetGroup.Id;
+        // Other groups must not force a new card into an offscreen global grid slot.
+        for (var i = 0; i < 12; i++) data.AddFavorite(Path.Combine(folder, "hidden-" + i), "其他收藏 " + i, "", hiddenGroup.Id);
+        var store = new LibraryStore(Path.Combine(folder, "library.json"));
+        store.Save(data);
+        var window = new MainWindow(folder);
+        try
+        {
+            window.Show(); window.UpdateLayout(); Pump();
+            var scroll = (ScrollViewer)window.FindName("ItemsScroll");
+            var items = (ItemsControl)window.FindName("FavoriteItems");
+            var release = new Point(135, 110);
+            var operation = window.DropFoldersAsync([source], scroll.TranslatePoint(release, window));
+            PumpUntil(() => operation.IsCompleted);
+            operation.GetAwaiter().GetResult();
+            window.UpdateLayout(); Pump();
+            var added = store.Load().Library.Favorites.Single(f => f.Path == source);
+            Console.WriteLine($"DROP release={release}, stored={added.X},{added.Y}");
+            Check(added.X == release.X && added.Y == release.Y && added.GroupId == targetGroup.Id,
+                "Dropping into an empty group places its card at the release point instead of a global grid slot");
+            var card = Visuals<CanvasCard>(items).Single();
+            Check((card.TranslatePoint(new Point(), scroll) - release).Length < 1, "Dropped card appears at the release point on screen");
+            Snapshot(window, screenshots, "canvas-folder-drop.png");
+
+            void Drop(Point viewportRelease, params string[] sources)
+            {
+                var task = window.DropFoldersAsync(sources, scroll.TranslatePoint(viewportRelease, window));
+                PumpUntil(() => task.IsCompleted);
+                task.GetAwaiter().GetResult();
+                window.UpdateLayout(); Pump();
+            }
+            string NewFolder(string name) => Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
+            Favorite Saved(string path) => store.Load().Library.Favorites.Single(f => f.Path == path);
+
+            Drop(new Point(410, 230), source);
+            Check(Saved(source).X == release.X && Saved(source).Y == release.Y && store.Load().Library.Favorites.Count == 13,
+                "Dropping a duplicate leaves its existing location and favorite count unchanged");
+
+            window.Close();
+            var expanded = store.Load().Library;
+            var distant = expanded.AddFavorite(NewFolder("distant-card"), "远处的卡片", "", targetGroup.Id, (1800, 1400));
+            store.Save(expanded);
+            window = new MainWindow(folder);
+            window.Show(); window.UpdateLayout(); Pump();
+            scroll = (ScrollViewer)window.FindName("ItemsScroll");
+            items = (ItemsControl)window.FindName("FavoriteItems");
+            Check(Saved(source).X == release.X && Saved(source).Y == release.Y, "Restart preserves the folder drop position");
+
+            scroll.ScrollToHorizontalOffset(240); scroll.ScrollToVerticalOffset(185);
+            window.UpdateLayout(); Pump();
+            var scrollX = scroll.HorizontalOffset;
+            var scrollY = scroll.VerticalOffset;
+            var scrolledSource = NewFolder("滚动后拖入 空格");
+            var scrolledRelease = new Point(127.5, 96.25);
+            Drop(scrolledRelease, scrolledSource);
+            var scrolledFavorite = Saved(scrolledSource);
+            Console.WriteLine($"SCROLLED DROP release={scrolledRelease}, scroll={scrollX},{scrollY}, stored={scrolledFavorite.X},{scrolledFavorite.Y}");
+            Check(scrolledFavorite.X == scrollX + scrolledRelease.X && scrolledFavorite.Y == scrollY + scrolledRelease.Y,
+                "Scrolled drop coordinates include both horizontal and vertical scroll offsets");
+            var scrolledCard = Visuals<CanvasCard>(items).Single(c => ((Favorite)c.Tag).Id == scrolledFavorite.Id);
+            Check(scroll.HorizontalOffset == scrollX && scroll.VerticalOffset == scrollY && (scrolledCard.TranslatePoint(new Point(), scroll) - scrolledRelease).Length < 1,
+                "Adding a card preserves the viewport and its visible release position");
+
+            var preserved = store.Load().Library.Favorites.ToDictionary(f => f.Id, f => (f.X, f.Y));
+            var batch = Enumerable.Range(1, 4).Select(i => NewFolder("batch-" + i)).ToArray();
+            var ordinaryFile = Path.Combine(folder, "ordinary-file.txt");
+            File.WriteAllText(ordinaryFile, "not a folder");
+            var batchRelease = new Point(80, 90);
+            var columns = Math.Max(1, (int)((scroll.ViewportWidth - batchRelease.X) / 264));
+            Drop(batchRelease, [source, ordinaryFile, .. batch]);
+            Check(batch.Select((path, i) => (Favorite: Saved(path), Index: i)).All(item =>
+                    item.Favorite.X == scrollX + batchRelease.X + item.Index % columns * 264 &&
+                    item.Favorite.Y == scrollY + batchRelease.Y + item.Index / columns * 174),
+                "Batch drop starts at the release point and skips duplicates and files without consuming placement slots");
+            Check(store.Load().Library.Favorites.Where(f => preserved.ContainsKey(f.Id)).All(f => preserved[f.Id] == (f.X, f.Y)),
+                "Positioning dropped cards never rearranges existing favorites in any group");
+            Snapshot(window, screenshots, "canvas-folder-drop-scrolled.png");
+
+            var edgeSource = NewFolder("viewport-edge");
+            var edgeRelease = new Point(scroll.ViewportWidth - 8, scroll.ViewportHeight - 8);
+            Drop(edgeRelease, edgeSource);
+            Check(Saved(edgeSource).X == scrollX + edgeRelease.X && Saved(edgeSource).Y == scrollY + edgeRelease.Y,
+                "A drop near the viewport edge keeps the exact release point instead of snapping elsewhere");
+
+            var pendingSource = NewFolder("pending-drop");
+            var pendingRelease = new Point(110, 100);
+            var expectedPending = new Point(scroll.HorizontalOffset + pendingRelease.X, scroll.VerticalOffset + pendingRelease.Y);
+            var pending = window.DropFoldersAsync([pendingSource], scroll.TranslatePoint(pendingRelease, window));
+            Click(window, "UngroupedButton");
+            PumpUntil(() => pending.IsCompleted); pending.GetAwaiter().GetResult();
+            Check(Saved(pendingSource).GroupId == targetGroup.Id && Saved(pendingSource).X == expectedPending.X && Saved(pendingSource).Y == expectedPending.Y,
+                "Changing groups during validation does not change the captured drop destination");
+
+            Click(window, "AllButton");
+            Click(window, "CompactButton");
+            var listSource = NewFolder("list-drop");
+            Drop(new Point(133, 117), listSource);
+            var listFavorite = Saved(listSource);
+            Check(listFavorite.GroupId == null && listFavorite.X % 264 == 0 && listFavorite.Y % 174 == 0,
+                "List-mode imports retain automatic placement rather than using mouse coordinates");
+
+            window.Close();
+            window = new MainWindow(folder);
+            window.Show(); window.UpdateLayout(); Pump();
+            Check(Saved(scrolledSource).X == scrolledFavorite.X && Saved(scrolledSource).Y == scrolledFavorite.Y && Saved(distant.Path).X == 1800,
+                "Saved drop positions and preexisting canvas positions survive another restart");
+        }
+        finally { window.Close(); }
     }
 
     private static void Pump(int milliseconds = 40)

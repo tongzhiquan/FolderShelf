@@ -174,6 +174,23 @@ try
         var store = new LibraryStore(Path.Combine(tempRoot, "density.json")); store.Save(l); var copy = store.Load().Library;
         Check(copy.SelectedGroupId == Guid.Empty && !copy.CompactList && copy.Favorites[0].GroupId == null, "ungrouped or density preference lost");
     });
+    Test("Explicit canvas placement takes priority over occupied global slots and preserves existing cards", () =>
+    {
+        var l = Library.Create(); var original = Add(l, "A", l.Groups[0].Id);
+        var dropped = l.AddFavorite(Path.Combine(tempRoot, "B"), "B", "", null, (original.X, original.Y));
+        Check(dropped.X == 0 && dropped.Y == 0 && original.X == 0 && original.Y == 0, "explicit position shifted to another slot");
+        var precise = l.AddFavorite(Path.Combine(tempRoot, "C"), "C", "", null, (135.25, 240.75));
+        Check(precise.X == 135.25 && precise.Y == 240.75, "fractional drop coordinates changed");
+        var store = new LibraryStore(Path.Combine(tempRoot, "position.json")); store.Save(l);
+        Check(store.Load().Library.Favorites.Single(f => f.Id == precise.Id).Y == 240.75, "drop position lost on save");
+    });
+    Test("Explicit positions reject invalid coordinates before adding a favorite", () =>
+    {
+        var l = new Library();
+        foreach (var point in new[] { (double.NaN, 0d), (0d, double.PositiveInfinity), (-1d, 0d), (0d, 100001d) })
+            Reject(() => l.AddFavorite(Path.Combine(tempRoot, "bad-position"), "bad", "", null, point), "invalid position accepted");
+        Check(l.Favorites.Count == 0, "rejected positions changed the library");
+    });
     Console.WriteLine($"{passed} tests passed.");
 }
 finally { Directory.Delete(tempRoot, true); }
