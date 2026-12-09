@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FolderShelf.Core/FolderShelf.Core.csproj" />
+    <Project Path="src/FolderShelf.App/FolderShelf.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FolderShelf.Tests/FolderShelf.Tests.csproj" />
+    <Project Path="tests/FolderShelf.UiTests/FolderShelf.UiTests.csproj" />
+  </Folder>
+</Solution>

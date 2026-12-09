@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>FolderShelf</AssemblyName>
+    <RootNamespace>FolderShelf.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.1.0</Version>
+    <Description>目录收藏 · 轻巧的 Windows 文件夹收藏夹</Description>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../FolderShelf.Core/FolderShelf.Core.csproj" /></ItemGroup>
+</Project>
