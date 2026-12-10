@@ -106,6 +106,7 @@ fix(canvas): 修复重启后首次拖动导致整体偏移
 - 发布或明确升级版本时，同步应用版本和日志版本、日期；纯文档修改不需要提升应用版本。记录本地构建与远程发布的实际状态。
 - 使用 `scripts/publish.ps1` 生成包，检查可执行文件版本、图标及随包 `README.md`、`LICENSE`。打包完成不等于已上传或发布。
 - 修改图标时保留矢量源，运行 `scripts/build-icon.ps1` 更新多尺寸 ICO，避免仅替换无法复现的二进制图标。
+- 修改抓握光标时保留 `Assets/GrabCursor.xaml`，运行 `scripts/build-cursor.ps1` 更新多尺寸 CUR；验证热点、DPI 尺寸及松键后的光标恢复。滚动条尺寸复用 `ScrollBarSize`，修改模板时验证横纵拖动、轨道翻页、滚轮、输入框和空状态。
 
 ## 许可
 

@@ -143,7 +143,8 @@ public partial class MainWindow : Window
         EmptyAddButton.Visibility = searching ? Visibility.Collapsed : Visibility.Visible;
         var canvas = _library.View == ShelfView.Canvas;
         // The empty-state overlay must leave the canvas scrollbars clickable.
-        EmptyPanel.Margin = canvas ? new Thickness(0, 0, SystemParameters.VerticalScrollBarWidth + 4, SystemParameters.HorizontalScrollBarHeight) : new Thickness(0, 0, 4, 0);
+        var scrollBarSize = (double)FindResource("ScrollBarSize");
+        EmptyPanel.Margin = canvas ? new Thickness(0, 0, scrollBarSize + 4, scrollBarSize) : new Thickness(0, 0, 4, 0);
         ItemsScroll.HorizontalScrollBarVisibility = canvas ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         CanvasExtent.HorizontalAlignment = canvas ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         CanvasExtent.VerticalAlignment = canvas ? VerticalAlignment.Top : VerticalAlignment.Stretch;
@@ -682,11 +683,11 @@ public partial class MainWindow : Window
         menu.Items.Add(new Separator());
         AddMenu(menu, "打开数据目录", OpenDataDirectory);
         AddMenu(menu, "重试保存", () => { if (Save()) Status("全部更改已保存"); });
-        menu.Items.Add(new Separator());
-        AddMenu(menu, "使用帮助与快捷键", () => MessageBox.Show(this,
-            "Ctrl+N　收藏文件夹\nCtrl+G　新建分组\nCtrl+F　搜索收藏\nEsc　清空搜索\n\n双击或 Enter 打开，F2 编辑，Delete 移除选中收藏或分组。\n\n紧凑：名称和路径显示在同一行。\n展开：显示完整路径与备注。\n列表：拖到另一收藏前排序，拖到左侧分组移动。\n画布：自由拖动定位；Shift+拖动可移入分组。\n设置：选择鼠标对准卡片中心或左上角，配置删除确认、置顶和检测超时。\n检测路径：检查所有收藏，区分已不存在与暂时不可访问。\n分组：拖到目标分组内嵌套，拖到目标顶部边缘排序。\n拖到“未分组”可移出分组；拖到“全部收藏”也可将分组移至顶层。\n删除分组会保留收藏。", "使用帮助"));
         menu.IsOpen = true;
     }
+
+    private void Help_Click(object sender, RoutedEventArgs e) => MessageBox.Show(this,
+        "Ctrl+N　收藏文件夹\nCtrl+G　新建分组\nCtrl+F　搜索收藏\nEsc　清空搜索 / 结束画布拖动\n\n双击或 Enter 打开，F2 编辑，Delete 移除选中收藏或分组。\n\n紧凑：名称和路径显示在同一行。\n展开：显示完整路径与备注。\n列表：拖到另一收藏前排序，拖到左侧分组移动。\n画布：拖动卡片定位；Shift+拖动卡片可移入分组。\n空白处：按住左键或中键拖动视角，可在设置中调整按键和范围。\nShift+滚轮左右浏览，Ctrl+滚轮缩放。右下角可缩放、显示全部和复位。\n设置：配置拖入对齐、画布拖动、范围、移除确认、置顶和检测超时。\n检测路径：区分已不存在与暂时不可访问，不自动移除记录。\n分组：拖到目标分组内嵌套，拖到目标顶部边缘排序。\n拖到“未分组”可移出分组；拖到“全部收藏”也可将分组移至顶层。\n移除收藏和删除分组均不会删除磁盘目录。", "使用帮助");
 
     private void Export()
     {

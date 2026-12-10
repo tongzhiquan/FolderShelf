@@ -65,7 +65,7 @@ public partial class MainWindow
         _canvasPanButton = button;
         _canvasPanStart = viewportPoint;
         _canvasPanOffsets = new Point(ItemsScroll.HorizontalOffset, ItemsScroll.VerticalOffset);
-        CanvasViewport.Cursor = Cursors.ScrollAll;
+        CanvasViewport.Cursor = AppCursors.Grabbing;
         CanvasViewport.ForceCursor = true;
         CanvasViewport.Focus();
         return true;
@@ -207,8 +207,9 @@ public partial class MainWindow
         var width = _visible.Max(f => f.X) + 246 - left;
         var height = _visible.Max(f => f.Y) + 156 - top;
         // Leave room for both scrollbars even if changing the zoom reveals one.
-        var viewportWidth = Math.Max(1, ItemsScroll.ActualWidth - SystemParameters.VerticalScrollBarWidth - 4);
-        var viewportHeight = Math.Max(1, ItemsScroll.ActualHeight - SystemParameters.HorizontalScrollBarHeight);
+        var scrollBarSize = (double)FindResource("ScrollBarSize");
+        var viewportWidth = Math.Max(1, ItemsScroll.ActualWidth - scrollBarSize - 4);
+        var viewportHeight = Math.Max(1, ItemsScroll.ActualHeight - scrollBarSize);
         var zoom = Math.Min(1, Math.Min((viewportWidth - 48) / width, (viewportHeight - 128) / height));
         SetCanvasZoom(zoom);
         // Keep the bottom strip clear for the floating view toolbar.

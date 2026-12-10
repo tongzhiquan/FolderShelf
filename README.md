@@ -10,10 +10,10 @@
 - 自由画布支持拖动定位及自动保存，也可以一键整理为网格。
 - 画布支持 Shift＋滚轮横移、Ctrl＋滚轮缩放，以及显示全部和视图复位。
 - 按住画布空白处可拖动视角，默认支持左键或中键；扩展范围在内容四周保留有边界的浏览留白，可设置为原有内容范围。
-- 画布卡片提供悬停、按下和选中高亮，拖动时显示移动光标。
+- 画布卡片提供悬停、按下和选中高亮，拖动卡片或平移画布时显示抓握小手光标。
 - 拖动文件夹可导入；拖动收藏和分组可调整顺序、移动或嵌套。
 - 画布中拖入文件夹，默认卡片中心对准鼠标释放处，也可设置为左上角对齐；批量拖入从首张卡片向旁边排列，放不下时换行。
-- 侧栏底部提供设置和路径检测入口；支持 Delete 移除选中收藏。
+- 侧栏底部提供路径检测、备份与数据、使用帮助和设置入口；支持 Delete 移除选中收藏。
 - 本地自动保存、上一版备份、损坏恢复以及 JSON 导入和导出。
 
 ## 运行
@@ -88,10 +88,18 @@ powershell -ExecutionPolicy Bypass -File scripts/publish.ps1 -SelfContained
 
 下拉框与主界面共用浅色控件样式。Delete 和编辑窗口的“移除收藏”使用同一确认窗口与文案，默认聚焦取消，均遵循设置中的确认开关。
 
+页面统一使用细圆角滚动条，悬停和拖动时加深颜色，横竖交汇处与页面背景融合。侧栏“使用帮助”位于“备份与数据”和“设置”之间，可查看操作与快捷键。
+
 应用图标的可编辑矢量源位于 `src/FolderShelf.App/Assets/AppIcon.xaml`，修改后用以下命令重新生成多尺寸 ICO：
 
 ```powershell
 powershell -NoProfile -STA -File scripts/build-icon.ps1
+```
+
+抓握光标的矢量源位于 `src/FolderShelf.App/Assets/GrabCursor.xaml`，运行下方命令生成含 32、48、64 px 的 CUR：
+
+```powershell
+powershell -NoProfile -STA -File scripts/build-cursor.ps1
 ```
 
 ## 项目结构

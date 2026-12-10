@@ -10,7 +10,7 @@
       <Setter Property="Cursor" Value="Hand"/>
       <Style.Triggers>
         <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{StaticResource ItemPressed}"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
-        <Trigger Property="IsDragging" Value="True"><Setter Property="Background" Value="{StaticResource ItemPressed}"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/><Setter Property="Cursor" Value="SizeAll"/></Trigger>
+        <Trigger Property="IsDragging" Value="True"><Setter Property="Background" Value="{StaticResource ItemPressed}"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/><Setter Property="Cursor" Value="{x:Static local:AppCursors.Grabbing}"/></Trigger>
       </Style.Triggers>
     </Style>
     <DataTemplate x:Key="CompactTemplate">
@@ -90,7 +90,8 @@
         <TreeView x:Name="GroupTree" Grid.Row="3" Background="Transparent" BorderThickness="0" SelectedItemChanged="Group_Selected" PreviewMouseLeftButtonDown="Tree_MouseDown" PreviewMouseMove="Tree_MouseMove" KeyDown="GroupTree_KeyDown" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
         <StackPanel Grid.Row="4" Margin="0,12,0,0">
           <Button x:Name="CheckPathsButton" Content="检测路径" Style="{StaticResource SubtleButton}" HorizontalContentAlignment="Left" Click="CheckPaths_Click"/>
-          <Button Content="备份与数据" Style="{StaticResource SubtleButton}" HorizontalContentAlignment="Left" Click="DataMenu_Click"/>
+          <Button x:Name="DataButton" Content="备份与数据" Style="{StaticResource SubtleButton}" HorizontalContentAlignment="Left" Click="DataMenu_Click"/>
+          <Button x:Name="HelpButton" Content="使用帮助" Style="{StaticResource SubtleButton}" HorizontalContentAlignment="Left" Click="Help_Click"/>
           <Button x:Name="SettingsButton" Content="设置" Style="{StaticResource SubtleButton}" HorizontalContentAlignment="Left" Click="Settings_Click"/>
         </StackPanel>
       </Grid>

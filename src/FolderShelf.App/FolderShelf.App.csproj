@@ -7,9 +7,9 @@
     <RootNamespace>FolderShelf.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/App.ico</ApplicationIcon>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <Description>目录收藏 · 轻巧的 Windows 文件夹收藏夹</Description>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../FolderShelf.Core/FolderShelf.Core.csproj" /></ItemGroup>
-  <ItemGroup><Resource Include="Assets/App.ico" /></ItemGroup>
+  <ItemGroup><Resource Include="Assets/App.ico" /><Resource Include="Assets/Grab.cur" /><Page Remove="Assets/GrabCursor.xaml" /><Resource Include="Assets/GrabCursor.xaml" /></ItemGroup>
 </Project>

@@ -49,6 +49,7 @@ internal static class Program
             CheckSettingsAndManagement(temp, args.FirstOrDefault());
             CheckCanvasViewManagement(temp, args.FirstOrDefault());
             CheckCanvasPanning(temp, args.FirstOrDefault());
+            CheckScrollbarsAndHelp(temp, args.FirstOrDefault());
             CheckSharedControls(temp, args.FirstOrDefault());
 
             var data = new Library();
@@ -193,7 +194,7 @@ internal static class Program
             childButton.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
             Check(!card.IsPressed, "Card action buttons do not start a card press");
             card.SetDragging(true);
-            Check(card.IsDragging && card.Cursor == Cursors.SizeAll, "Dragging a canvas card shows a move cursor");
+            Check(card.IsDragging && ReferenceEquals(card.Cursor, AppCursors.Grabbing), "Dragging a canvas card shows the shared grabbing-hand cursor");
             card.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.LostMouseCaptureEvent });
             Check(!card.IsDragging && !card.IsPressed, "Losing capture clears transient drag feedback");
             window.UpdateLayout();
@@ -706,7 +707,7 @@ internal static class Program
                 !window.BeginCanvasPan(MouseButton.Left, new Point(-1, 10), extent) && !Begin(MouseButton.Right),
                 "Viewport panning leaves cards, buttons, scrollbars and other mouse buttons alone");
             var before = Offsets();
-            Check(Begin(MouseButton.Left) && viewport.IsMouseCaptured && viewport.Cursor == Cursors.ScrollAll,
+            Check(Begin(MouseButton.Left) && viewport.IsMouseCaptured && ReferenceEquals(viewport.Cursor, AppCursors.Grabbing),
                 "Default left-button blank drag captures the viewport and shows the panning cursor");
             window.UpdateCanvasPan(start - new Vector(75, 40), true); Layout();
             Check((Offsets() - before - new Vector(75, 40)).Length < 1 &&
@@ -837,6 +838,132 @@ internal static class Program
                 "Empty and search-result overlays still allow blank viewport panning");
             window.FinishCanvasPan();
             Snapshot(window, screenshots, "canvas-expanded-empty.png");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void CheckScrollbarsAndHelp(string tempRoot, string? screenshots)
+    {
+        var folder = Path.Combine(tempRoot, "scrollbars-help");
+        var data = new Library { View = ShelfView.Canvas };
+        data.AddFavorite(Path.Combine(folder, "one"), "开发项目", "", null, (60, 70));
+        data.AddFavorite(Path.Combine(folder, "two"), "参考资料", "", null, (1100, 900));
+        var store = new LibraryStore(Path.Combine(folder, "library.json")); store.Save(data);
+        var window = new MainWindow(folder);
+        try
+        {
+            window.Show(); window.UpdateLayout(); Pump();
+            var savedBefore = File.ReadAllText(store.FilePath);
+            var scroll = (ScrollViewer)window.FindName("ItemsScroll");
+            var vertical = (ScrollBar)scroll.Template.FindName("PART_VerticalScrollBar", scroll);
+            var horizontal = (ScrollBar)scroll.Template.FindName("PART_HorizontalScrollBar", scroll);
+            var corner = (Border)scroll.Template.FindName("ScrollCorner", scroll);
+            var size = (double)window.FindResource("ScrollBarSize");
+            void Layout() { window.UpdateLayout(); Pump(); }
+            Check(vertical.IsVisible && horizontal.IsVisible && vertical.ActualWidth == size && horizontal.ActualHeight == size,
+                "Both canvas scrollbars use the shared slim dimensions");
+            Check(ReferenceEquals(vertical.Style, horizontal.Style) && !Visuals<RepeatButton>(vertical).Any(b => b.Name.Contains("Line")),
+                "Horizontal and vertical bars share an arrow-free template");
+            Check(corner.Background is SolidColorBrush brush && brush.Color.A == 0 && !corner.IsHitTestVisible &&
+                corner.ActualWidth == size && corner.ActualHeight == size,
+                "Scrollbar intersection is transparent and cannot intercept input");
+            var verticalTrack = (Track)vertical.Template.FindName("PART_Track", vertical);
+            var horizontalTrack = (Track)horizontal.Template.FindName("PART_Track", horizontal);
+            Check(verticalTrack.IsDirectionReversed && !horizontalTrack.IsDirectionReversed &&
+                verticalTrack.Thumb.ActualHeight >= 24 && horizontalTrack.Thumb.ActualWidth >= 24,
+                "Both scrollbar thumbs retain a usable minimum size and the correct direction");
+            var grip = (Border)verticalTrack.Thumb.Template.FindName("Grip", verticalTrack.Thumb);
+            Check(grip.CornerRadius.TopLeft == 3 && ReferenceEquals(grip.Background, window.FindResource("ScrollThumb")) &&
+                verticalTrack.Thumb.Template.Triggers.OfType<Trigger>().Any(t => t.Property == Thumb.IsDraggingProperty),
+                "Scrollbar thumbs use rounded shared colors with dragging feedback");
+
+            scroll.ScrollToHorizontalOffset(120); scroll.ScrollToVerticalOffset(90); Layout();
+            Check(Math.Abs(vertical.Value - 90) < 0.1 && Math.Abs(horizontal.Value - 120) < 0.1 &&
+                Math.Abs(verticalTrack.Maximum - scroll.ScrollableHeight) < 0.1 && Math.Abs(horizontalTrack.ViewportSize - scroll.ViewportWidth) < 0.1,
+                "Restyled tracks stay synchronized with viewport offsets, extents and size");
+            verticalTrack.Thumb.RaiseEvent(new DragDeltaEventArgs(0, 16) { RoutedEvent = Thumb.DragDeltaEvent }); Layout();
+            Check(scroll.VerticalOffset > 90 && scroll.HorizontalOffset == 120,
+                "Dragging the vertical thumb scrolls content down without shifting horizontally");
+            var beforeHorizontalDrag = scroll.HorizontalOffset;
+            var afterVerticalDrag = scroll.VerticalOffset;
+            horizontalTrack.Thumb.RaiseEvent(new DragDeltaEventArgs(16, 0) { RoutedEvent = Thumb.DragDeltaEvent }); Layout();
+            Check(scroll.HorizontalOffset > beforeHorizontalDrag && scroll.VerticalOffset == afterVerticalDrag,
+                "Dragging the horizontal thumb scrolls content right without shifting vertically");
+            var beforePage = scroll.HorizontalOffset;
+            ScrollBar.PageRightCommand.Execute(null, horizontal); Layout();
+            Check(scroll.HorizontalOffset > beforePage, "Clicking a scrollbar track retains page scrolling");
+            beforePage = scroll.VerticalOffset;
+            ScrollBar.PageDownCommand.Execute(null, vertical); Layout();
+            Check(scroll.VerticalOffset > beforePage, "Vertical track paging also reaches the scroll viewer");
+            scroll.ScrollToVerticalOffset(90); Layout();
+            scroll.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = Mouse.MouseWheelEvent }); Layout();
+            Check(scroll.VerticalOffset > 90, "Restyled scroll viewer retains ordinary mouse-wheel navigation");
+            window.FitCanvasView(); Layout();
+            Snapshot(window, screenshots, "scrollbars-and-help.png");
+            SnapshotElement(scroll, screenshots, "canvas-scrollbars.png");
+
+            var help = (Button)window.FindName("HelpButton");
+            var backup = (Button)window.FindName("DataButton");
+            var settingsButton = (Button)window.FindName("SettingsButton");
+            Check(help.IsVisible && help.Content as string == "使用帮助" &&
+                backup.TranslatePoint(new Point(), window).Y < help.TranslatePoint(new Point(), window).Y &&
+                help.TranslatePoint(new Point(), window).Y < settingsButton.TranslatePoint(new Point(), window).Y,
+                "Help is a visible sidebar entry between backup and settings");
+            backup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout();
+            var menu = PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>()
+                .SelectMany(s => Visuals<ContextMenu>(s.RootVisual)).Single(m => m.IsOpen && m.PlacementTarget == backup);
+            Check(menu.Items.OfType<MenuItem>().Count() == 4 &&
+                !menu.Items.OfType<MenuItem>().Any(m => (m.Header as string)?.Contains("帮助") == true),
+                "Backup menu keeps its four data actions and no longer nests help");
+            menu.IsOpen = false; Layout();
+
+            var settings = new SettingsDialog(window, data.Preferences) { SizeToContent = SizeToContent.Manual, Height = 350 };
+            try
+            {
+                settings.Show(); settings.UpdateLayout(); Pump();
+                var settingsScroll = Visuals<ScrollViewer>(settings).First();
+                Check(ReferenceEquals(settingsScroll.Template, scroll.Template) && settingsScroll.ScrollableHeight > 0,
+                    "Small settings windows reuse the scroll style and allow overflowing controls to scroll");
+                settingsScroll.ScrollToEnd(); settings.UpdateLayout(); Pump();
+                var save = Visuals<Button>(settings).Single(b => b.Name == "SaveSettingsButton");
+                Check(settingsScroll.VerticalOffset > 0 && save.TranslatePoint(new Point(0, save.ActualHeight), settingsScroll).Y <= settingsScroll.ViewportHeight + 1,
+                    "Scrolling a short settings window brings its save button into view");
+                Snapshot(settings, screenshots, "settings-scrollbar.png");
+            }
+            finally { settings.Close(); }
+            Check(File.ReadAllText(store.FilePath) == savedBefore, "Scrollbar navigation and opening the data menu leave collection data untouched");
+
+            using var cursorStream = Application.GetResourceStream(new Uri("/FolderShelf;component/Assets/Grab.cur", UriKind.Relative)).Stream;
+            using var reader = new BinaryReader(cursorStream);
+            Check(reader.ReadUInt16() == 0 && reader.ReadUInt16() == 2 && reader.ReadUInt16() == 3,
+                "Grabbing cursor is a packaged CUR resource with three DPI sizes");
+            var cursorFrames = new List<(int Size, uint Length, uint Offset)>();
+            foreach (var expectedSize in new[] { 32, 48, 64 })
+            {
+                var width = reader.ReadByte(); var height = reader.ReadByte();
+                reader.ReadUInt16();
+                var hotspotX = reader.ReadUInt16(); var hotspotY = reader.ReadUInt16();
+                var length = reader.ReadUInt32(); var offset = reader.ReadUInt32();
+                Check(width == expectedSize && height == expectedSize && hotspotX == width / 2 && hotspotY == height / 2 && offset + length <= cursorStream.Length,
+                    $"Grabbing cursor includes a valid {expectedSize}px frame and centered hotspot");
+                cursorFrames.Add((width, length, offset));
+            }
+            foreach (var frame in cursorFrames)
+            {
+                cursorStream.Position = frame.Offset;
+                using var frameStream = new MemoryStream(reader.ReadBytes((int)frame.Length));
+                var bitmap = BitmapFrame.Create(frameStream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                Check(bitmap.PixelWidth == frame.Size && bitmap.PixelHeight == frame.Size,
+                    $"Grabbing cursor {frame.Size}px artwork decodes successfully");
+                if (screenshots != null)
+                {
+                    var encoder = new PngBitmapEncoder(); encoder.Frames.Add(bitmap);
+                    using var preview = File.Create(Path.Combine(screenshots, $"grabbing-cursor-{frame.Size}.png")); encoder.Save(preview);
+                }
+            }
+            Click(window, "CompactButton");
+            Check(horizontal.Visibility == Visibility.Collapsed && scroll.HorizontalScrollBarVisibility == ScrollBarVisibility.Disabled,
+                "Compact lists still disable horizontal scrolling with the shared template");
         }
         finally { window.Close(); }
     }
