@@ -48,6 +48,7 @@ internal static class Program
             CheckCanvasFolderDrop(temp, args.FirstOrDefault());
             CheckSettingsAndManagement(temp, args.FirstOrDefault());
             CheckCanvasViewManagement(temp, args.FirstOrDefault());
+            CheckCanvasPanning(temp, args.FirstOrDefault());
             CheckSharedControls(temp, args.FirstOrDefault());
 
             var data = new Library();
@@ -260,6 +261,7 @@ internal static class Program
     {
         var folder = Path.Combine(tempRoot, "canvas-startup");
         var data = new Library { View = ShelfView.Canvas };
+        data.Preferences.CanvasRange = CanvasRangeMode.Content;
         var moving = data.AddFavorite(Path.Combine(tempRoot, "one"), "移动这张", "", null);
         var stationary = data.AddFavorite(Path.Combine(tempRoot, "two"), "固定卡片", "", null);
         moving.X = 30; moving.Y = 40;
@@ -352,6 +354,7 @@ internal static class Program
         Directory.CreateDirectory(source);
         var data = new Library { View = ShelfView.Canvas };
         data.Preferences.DropAlignment = CanvasDropAlignment.TopLeft;
+        data.Preferences.CanvasRange = CanvasRangeMode.Content;
         var hiddenGroup = data.AddGroup("其他分组");
         var targetGroup = data.AddGroup("拖入目标");
         data.SelectedGroupId = targetGroup.Id;
@@ -469,6 +472,7 @@ internal static class Program
         var folder = Path.Combine(tempRoot, "settings-management");
         Directory.CreateDirectory(folder);
         var data = new Library { View = ShelfView.Canvas };
+        data.Preferences.CanvasRange = CanvasRangeMode.Content;
         data.AddFavorite(Path.Combine(folder, "distant"), "远处收藏", "", null, (1600, 1200));
         var store = new LibraryStore(Path.Combine(folder, "library.json")); store.Save(data);
         var window = new MainWindow(folder);
@@ -577,6 +581,7 @@ internal static class Program
     {
         var folder = Path.Combine(tempRoot, "canvas-view");
         var data = new Library { View = ShelfView.Canvas };
+        data.Preferences.CanvasRange = CanvasRangeMode.Content;
         data.AddFavorite(Path.Combine(folder, "one"), "项目一", "", null, (60, 70));
         data.AddFavorite(Path.Combine(folder, "two"), "项目二", "", null, (950, 720));
         data.AddFavorite(Path.Combine(folder, "three"), "项目三", "", null, (1800, 200));
@@ -651,6 +656,187 @@ internal static class Program
                 !window.HandleCanvasWheel(-120, ModifierKeys.Shift, anchor), "List mode remains unscaled and does not intercept canvas navigation");
             Click(window, "CanvasButton");
             Check(window.CanvasZoom == 0.75 && items.LayoutTransform.Value.M11 == 0.75, "Switching back to canvas restores this window's zoom");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void CheckCanvasPanning(string tempRoot, string? screenshots)
+    {
+        var folder = Path.Combine(tempRoot, "canvas-pan");
+        var data = new Library { View = ShelfView.Canvas };
+        data.AddFavorite(Path.Combine(folder, "one"), "开发项目", "", null, (60, 70));
+        data.AddFavorite(Path.Combine(folder, "two"), "参考资料", "", null, (380, 160));
+        var store = new LibraryStore(Path.Combine(folder, "library.json")); store.Save(data);
+        var window = new MainWindow(folder);
+        try
+        {
+            window.Show(); window.UpdateLayout(); Pump();
+            var scroll = (ScrollViewer)window.FindName("ItemsScroll");
+            var items = (ItemsControl)window.FindName("FavoriteItems");
+            var extent = (Border)window.FindName("CanvasExtent");
+            var viewport = (Grid)window.FindName("CanvasViewport");
+            CanvasCard Card() => Visuals<CanvasCard>(items).First();
+            var start = new Point(100, 100);
+            Point Offsets() => new(scroll.HorizontalOffset, scroll.VerticalOffset);
+            void Layout() { window.UpdateLayout(); Pump(); }
+            bool Begin(MouseButton button, DependencyObject? source = null) => window.BeginCanvasPan(button, start, source ?? extent);
+            var originalFile = File.ReadAllText(store.FilePath);
+            var coordinates = items.Items.Cast<Favorite>().Select(f => (f.Id, f.X, f.Y)).ToArray();
+            Check(scroll.HorizontalOffset > 0 && scroll.HorizontalOffset < scroll.ScrollableWidth &&
+                scroll.VerticalOffset > 0 && scroll.VerticalOffset < scroll.ScrollableHeight,
+                "Expanded canvas starts with finite panning room on all four sides");
+            var contentCenter = new Point((60 + 380 + 246) / 2d, (70 + 160 + 156) / 2d);
+            var screenCenter = new Point(scroll.ViewportWidth / 2, (scroll.ViewportHeight - 80) / 2);
+            Check((items.TranslatePoint(contentCenter, scroll) - screenCenter).Length < 1,
+                "Expanded canvas initially centers the content without changing saved positions");
+            Snapshot(window, screenshots, "canvas-expanded-range.png");
+
+            var firstPosition = Card().TranslatePoint(new Point(), scroll);
+            typeof(MainWindow).GetMethod("ResizeCanvas", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(window, null);
+            Layout();
+            Check((Card().TranslatePoint(new Point(), scroll) - firstPosition).Length < 0.1,
+                "First extent refresh in expanded mode keeps all cards stationary");
+            window.Width += 70; window.Height += 40; Layout();
+            Check((Card().TranslatePoint(new Point(), scroll) - firstPosition).Length < 0.1,
+                "Resizing the expanded viewport keeps its model origin stationary");
+
+            Check(!Begin(MouseButton.Left, Card()) && !Begin(MouseButton.Middle, Card()) &&
+                !Begin(MouseButton.Left, Visuals<Button>(Card()).First()) &&
+                !Begin(MouseButton.Middle, Visuals<ScrollBar>(scroll).First()) &&
+                !window.BeginCanvasPan(MouseButton.Left, new Point(-1, 10), extent) && !Begin(MouseButton.Right),
+                "Viewport panning leaves cards, buttons, scrollbars and other mouse buttons alone");
+            var before = Offsets();
+            Check(Begin(MouseButton.Left) && viewport.IsMouseCaptured && viewport.Cursor == Cursors.ScrollAll,
+                "Default left-button blank drag captures the viewport and shows the panning cursor");
+            window.UpdateCanvasPan(start - new Vector(75, 40), true); Layout();
+            Check((Offsets() - before - new Vector(75, 40)).Length < 1 &&
+                (Card().TranslatePoint(new Point(), scroll) - firstPosition + new Vector(75, 40)).Length < 1.5,
+                "Blank drag moves only the viewport by the physical pointer distance");
+            viewport.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Middle) { RoutedEvent = Mouse.PreviewMouseUpEvent });
+            Check(window.IsCanvasPanning, "Releasing a different button does not end the active pan");
+            viewport.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = Mouse.PreviewMouseUpEvent });
+            Check(!window.IsCanvasPanning && !viewport.IsMouseCaptured && viewport.Cursor == null,
+                "Releasing the initiating button restores capture and cursor state");
+
+            Begin(MouseButton.Middle);
+            window.UpdateCanvasPan(new Point(1000000, 1000000), true); Layout();
+            Check(Offsets() == new Point(), "Dragging toward the upper-left edge stops at finite zero offsets");
+            window.UpdateCanvasPan(new Point(-1000000, -1000000), true); Layout();
+            Check(scroll.HorizontalOffset == scroll.ScrollableWidth && scroll.VerticalOffset == scroll.ScrollableHeight &&
+                double.IsFinite(scroll.ExtentWidth) && double.IsFinite(scroll.ExtentHeight),
+                "Dragging toward the opposite edge stops at finite canvas bounds");
+            window.UpdateCanvasPan(start, false);
+            Check(!window.IsCanvasPanning && !viewport.IsMouseCaptured, "Missed mouse-up is cleaned up when the initiating button is no longer pressed");
+            window.ResetCanvasView(); Layout();
+            Begin(MouseButton.Middle); Mouse.Capture(null);
+            Check(!window.IsCanvasPanning && viewport.Cursor == null, "Losing capture ends viewport panning");
+            Begin(MouseButton.Left);
+            typeof(Window).GetMethod("OnDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(window, [EventArgs.Empty]);
+            Check(!window.IsCanvasPanning && !viewport.IsMouseCaptured, "Window deactivation releases an active blank drag");
+            Check(File.ReadAllText(store.FilePath) == originalFile &&
+                items.Items.Cast<Favorite>().Select(f => (f.Id, f.X, f.Y)).SequenceEqual(coordinates),
+                "Viewport dragging, resizing and reset neither write data nor change card coordinates");
+
+            var anchor = new Point(300, 190);
+            var modelAnchor = scroll.TranslatePoint(anchor, items);
+            window.SetCanvasZoom(1.5, anchor); Layout();
+            Check((items.TranslatePoint(modelAnchor, scroll) - anchor).Length < 1,
+                "Zoom includes expanded padding when preserving its pointer anchor");
+            before = Offsets(); Begin(MouseButton.Middle);
+            window.UpdateCanvasPan(start - new Vector(44, 28), true); Layout(); window.FinishCanvasPan();
+            Check((Offsets() - before - new Vector(44, 28)).Length < 1,
+                "Panning speed stays in screen pixels after zooming");
+            var first = Card(); var model = (Favorite)first.Tag;
+            var modelBefore = new Point(model.X, model.Y); var screenBefore = first.TranslatePoint(new Point(), scroll);
+            window.MoveCanvasFavorite(model, modelBefore + new Vector(20, 15)); Layout();
+            Check((first.TranslatePoint(new Point(), scroll) - screenBefore - new Vector(30, 22.5)).Length < 1,
+                "Card dragging in expanded mode still moves only that card at the current scale");
+            window.MoveCanvasFavorite(model, modelBefore); Layout();
+            window.FitCanvasView(); Layout();
+            Check(Visuals<CanvasCard>(items).All(c =>
+            {
+                var bounds = c.TransformToAncestor(scroll).TransformBounds(new Rect(c.RenderSize));
+                return bounds.Left >= 0 && bounds.Top >= 0 && bounds.Right <= scroll.ViewportWidth && bounds.Bottom < scroll.ViewportHeight - 60;
+            }), "Fit centers expanded content and leaves its toolbar clear");
+            window.SetCanvasZoom(0.1); Layout();
+            Check(scroll.ScrollableWidth > 0 && scroll.ScrollableHeight > 0,
+                "Expanded canvas retains bounded scrolling even at minimum zoom");
+            window.ResetCanvasView(); Layout();
+            Check(window.CanvasZoom == 1 && (items.TranslatePoint(contentCenter, scroll) - new Point(scroll.ViewportWidth / 2, (scroll.ViewportHeight - 80) / 2)).Length < 1,
+                "Expanded reset restores 100 percent and the initial centered view");
+
+            foreach (var mode in Enum.GetValues<CanvasPanButtons>())
+            {
+                var preferences = store.Load().Library.Preferences;
+                preferences.PanButtons = mode; window.ApplyPreferences(preferences); Layout();
+                foreach (var button in new[] { MouseButton.Left, MouseButton.Middle })
+                {
+                    var expected = mode == CanvasPanButtons.LeftOrMiddle || mode == CanvasPanButtons.Left && button == MouseButton.Left || mode == CanvasPanButtons.Middle && button == MouseButton.Middle;
+                    Check(Begin(button) == expected, $"Pan setting {mode} handles {button} as configured");
+                    window.FinishCanvasPan();
+                }
+            }
+
+            var settings = new SettingsDialog(window, store.Load().Library.Preferences);
+            settings.Show(); settings.UpdateLayout(); Pump();
+            var pan = Visuals<ComboBox>(settings).Single(c => c.Name == "CanvasPanButtonsBox");
+            var range = Visuals<ComboBox>(settings).Single(c => c.Name == "CanvasRangeBox");
+            Check(pan.Items.Count == 4 && range.Items.Count == 2, "Settings exposes all mouse-button and range choices");
+            pan.SelectedItem = pan.Items.Cast<ComboBoxItem>().Single(i => (CanvasPanButtons)i.Tag == CanvasPanButtons.Middle);
+            range.SelectedIndex = 1;
+            settings.UpdateLayout(); Pump();
+            Snapshot(settings, screenshots, "settings-canvas-navigation.png");
+            Visuals<Button>(settings).Single(b => b.Name == "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.ApplyPreferences(settings.Preferences); Layout();
+            Check(store.Load().Library.Preferences is { PanButtons: CanvasPanButtons.Middle, CanvasRange: CanvasRangeMode.Content } &&
+                extent.Padding == new Thickness() && Offsets() == new Point(),
+                "Saving navigation settings restores the original content range immediately");
+            Check(items.Items.Cast<Favorite>().Select(f => (f.Id, f.X, f.Y)).SequenceEqual(coordinates),
+                "Switching canvas range leaves every stored card coordinate unchanged");
+            Begin(MouseButton.Middle); Click(window, "CompactButton");
+            Check(!window.IsCanvasPanning && !viewport.IsMouseCaptured && !Begin(MouseButton.Middle) && items.LayoutTransform.Value.IsIdentity,
+                "Switching to a list ends panning and restores ordinary list layout");
+            Click(window, "CanvasButton");
+            var expanded = store.Load().Library.Preferences; expanded.CanvasRange = CanvasRangeMode.Expanded;
+            window.ApplyPreferences(expanded); Layout();
+            Begin(MouseButton.Middle); window.SetCanvasZoom(0.75); Layout();
+            Check(!window.IsCanvasPanning, "Zooming clears an active viewport drag");
+            Begin(MouseButton.Middle);
+            window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Check(!window.IsCanvasPanning && !viewport.IsMouseCaptured, "Escape cancels a blank viewport drag");
+            var source = Directory.CreateDirectory(Path.Combine(folder, "dropped")).FullName;
+            var release = new Point(400, 250);
+            var logicalRelease = scroll.TranslatePoint(release, items);
+            var drop = window.DropFoldersAsync([source], scroll.TranslatePoint(release, window));
+            PumpUntil(() => drop.IsCompleted); drop.GetAwaiter().GetResult(); Layout();
+            var droppedCard = Visuals<CanvasCard>(items).Single(c => ((Favorite)c.Tag).Path == source);
+            Check((droppedCard.TranslatePoint(new Point(123, 78), scroll) - release).Length < 1 &&
+                Math.Abs(((Favorite)droppedCard.Tag).X - (logicalRelease.X - 123)) < 0.01,
+                "Drop after expanded panning and zooming remains centered at its release point");
+            Snapshot(window, screenshots, "canvas-expanded-drop.png");
+        }
+        finally { window.Close(); }
+
+        window = new MainWindow(folder);
+        try
+        {
+            window.Show(); window.UpdateLayout(); Pump();
+            var extent = (Border)window.FindName("CanvasExtent");
+            Check(store.Load().Library.Preferences is { PanButtons: CanvasPanButtons.Middle, CanvasRange: CanvasRangeMode.Expanded } &&
+                !window.BeginCanvasPan(MouseButton.Left, new Point(100, 100), extent) &&
+                window.BeginCanvasPan(MouseButton.Middle, new Point(100, 100), extent),
+                "Restart restores both navigation choices and their behavior");
+            window.FinishCanvasPan();
+            ((TextBox)window.FindName("SearchBox")).Text = "no matching favorite";
+            PumpUntil(() => ((Border)window.FindName("EmptyPanel")).Visibility == Visibility.Visible);
+            var empty = (Border)window.FindName("EmptyPanel");
+            var scroll = (ScrollViewer)window.FindName("ItemsScroll");
+            Check(empty.ActualWidth <= scroll.ViewportWidth + 1 && empty.ActualHeight <= scroll.ViewportHeight + 1,
+                "The empty-state overlay leaves canvas scrollbars uncovered");
+            Check(window.BeginCanvasPan(MouseButton.Middle, new Point(100, 100), empty),
+                "Empty and search-result overlays still allow blank viewport panning");
+            window.FinishCanvasPan();
+            Snapshot(window, screenshots, "canvas-expanded-empty.png");
         }
         finally { window.Close(); }
     }

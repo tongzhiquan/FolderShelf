@@ -122,8 +122,12 @@
         </Border>
         <Button x:Name="ArrangeButton" Grid.Column="2" Content="整理" Style="{StaticResource SubtleButton}" Click="Arrange_Click" Margin="8,0,0,0" Visibility="Collapsed" ToolTip="整理当前画布"/>
       </Grid>
-      <Grid Grid.Row="2">
-        <ScrollViewer x:Name="ItemsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0" ScrollChanged="ItemsScroll_ScrollChanged" PreviewMouseWheel="ItemsScroll_MouseWheel"><ItemsControl x:Name="FavoriteItems" AllowDrop="True" Background="Transparent"/></ScrollViewer>
+      <Grid x:Name="CanvasViewport" Grid.Row="2" Focusable="True" PreviewMouseDown="CanvasViewport_MouseDown" PreviewMouseMove="CanvasViewport_MouseMove" PreviewMouseUp="CanvasViewport_MouseUp" LostMouseCapture="CanvasViewport_LostMouseCapture">
+        <ScrollViewer x:Name="ItemsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0" ScrollChanged="ItemsScroll_ScrollChanged" PreviewMouseWheel="ItemsScroll_MouseWheel">
+          <Border x:Name="CanvasExtent" Background="Transparent" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <ItemsControl x:Name="FavoriteItems" AllowDrop="True" Background="Transparent"/>
+          </Border>
+        </ScrollViewer>
         <Border x:Name="EmptyPanel" Background="#FAFBFE" BorderBrush="#E5EAF5" BorderThickness="1" CornerRadius="10" Margin="0,0,4,0" AllowDrop="True">
           <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
             <Border Width="74" Height="64" Background="#EDF1FC" CornerRadius="16" Margin="0,0,0,18">
@@ -142,7 +146,7 @@
           <Button x:Name="ZoomInButton" Content="＋" Style="{StaticResource SubtleButton}" Padding="10,5" Focusable="False" Click="ZoomIn_Click" ToolTip="放大 · Ctrl+滚轮" AutomationProperties.Name="放大画布"/>
           <Border Width="1" Background="{StaticResource Line}" Margin="5,5"/>
           <Button x:Name="FitCanvasButton" Content="显示全部" Style="{StaticResource SubtleButton}" Padding="10,5" Focusable="False" Click="FitCanvas_Click" ToolTip="适应当前分组的全部卡片，只调整视图"/>
-          <Button x:Name="ResetCanvasButton" Content="复位" Style="{StaticResource SubtleButton}" Padding="10,5" Focusable="False" Click="ResetCanvas_Click" ToolTip="恢复 100% 并回到画布左上角"/>
+          <Button x:Name="ResetCanvasButton" Content="复位" Style="{StaticResource SubtleButton}" Padding="10,5" Focusable="False" Click="ResetCanvas_Click" ToolTip="恢复 100% 和初始视角"/>
         </StackPanel>
       </Border>
       <Border x:Name="StatusPanel" Grid.Row="2" Background="#F0F3FC" BorderBrush="#DCE3F8" BorderThickness="1" CornerRadius="6" Padding="12,8" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,6,0" MaxWidth="560" Visibility="Collapsed">

@@ -52,7 +52,7 @@ public partial class MainWindow : Window
             if (_dirty) StatusLabel.Text = "有未保存的更改，请导出或重试保存";
         };
         Refresh();
-        Deactivated += (_, _) => FinishCanvasDrag();
+        Deactivated += (_, _) => { FinishCanvasDrag(); FinishCanvasPan(); };
         if (!_canSave) Status("自动保存已关闭，请检查或恢复备份");
         if (loaded.Warning != null) Loaded += (_, _) => MessageBox.Show(this, loaded.Warning, "数据恢复", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -129,6 +129,8 @@ public partial class MainWindow : Window
     private void RefreshItems()
     {
         if (_library == null) return;
+        FinishCanvasPan();
+        PrepareCanvasView();
         PageTitle.Text = _library.SelectedGroupId == Guid.Empty ? "未分组" : _library.Groups.FirstOrDefault(g => g.Id == _library.SelectedGroupId)?.Name ?? "全部收藏";
         _visible = _library.Search(_library.SelectedGroupId, SearchBox.Text).ToList();
         var searching = !string.IsNullOrWhiteSpace(SearchBox.Text);
@@ -140,7 +142,12 @@ public partial class MainWindow : Window
         EmptyDescription.Text = searching ? "换个关键词，或清除搜索" : "也可以点击下方按钮添加";
         EmptyAddButton.Visibility = searching ? Visibility.Collapsed : Visibility.Visible;
         var canvas = _library.View == ShelfView.Canvas;
+        // The empty-state overlay must leave the canvas scrollbars clickable.
+        EmptyPanel.Margin = canvas ? new Thickness(0, 0, SystemParameters.VerticalScrollBarWidth + 4, SystemParameters.HorizontalScrollBarHeight) : new Thickness(0, 0, 4, 0);
         ItemsScroll.HorizontalScrollBarVisibility = canvas ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        CanvasExtent.HorizontalAlignment = canvas ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        CanvasExtent.VerticalAlignment = canvas ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        if (!canvas) CanvasExtent.Padding = new Thickness();
         // Explicit extents must stay anchored at the viewport origin. Stretch with
         // an explicit Width/Height centers a smaller control inside its layout slot.
         FavoriteItems.HorizontalAlignment = canvas ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
@@ -167,6 +174,7 @@ public partial class MainWindow : Window
         ArrangeButton.Visibility = canvas ? Visibility.Visible : Visibility.Collapsed;
         CanvasTools.Visibility = canvas ? Visibility.Visible : Visibility.Collapsed;
         UpdateCanvasZoomControls();
+        ScheduleCanvasViewReset();
         foreach (var button in new[] { CompactButton, ExpandedButton, CanvasButton })
         {
             var active = canvas ? button == CanvasButton : _library.CompactList ? button == CompactButton : button == ExpandedButton;
@@ -180,6 +188,9 @@ public partial class MainWindow : Window
     {
         FavoriteItems.Width = Math.Max(ItemsScroll.ViewportWidth / _canvasZoom, _visible.Count == 0 ? 0 : _visible.Max(f => f.X) + 280);
         FavoriteItems.Height = Math.Max(ItemsScroll.ViewportHeight / _canvasZoom, _visible.Count == 0 ? 0 : _visible.Max(f => f.Y) + 210);
+        // Keep this inset independent of content and viewport size. Extent changes
+        // must never move the model origin during a card drag or window resize.
+        CanvasExtent.Padding = new Thickness(_library.Preferences.CanvasRange == CanvasRangeMode.Expanded ? CanvasViewPadding * _canvasZoom : 0);
     }
 
     private void ItemsScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -737,11 +748,12 @@ public partial class MainWindow : Window
             }
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape) { SearchBox.Clear(); FinishCanvasDrag(); }
+        else if (e.Key == Key.Escape) { SearchBox.Clear(); FinishCanvasDrag(); FinishCanvasPan(); }
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
+        FinishCanvasPan();
         FinishCanvasDrag();
         _searchTimer.Stop();
         _statusTimer.Stop();

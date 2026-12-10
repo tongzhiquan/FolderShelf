@@ -8,6 +8,8 @@ namespace FolderShelf.App;
 public sealed class SettingsDialog : Window
 {
     private readonly ComboBox _alignment = new() { Name = "DropAlignmentBox" };
+    private readonly ComboBox _panButtons = new() { Name = "CanvasPanButtonsBox" };
+    private readonly ComboBox _canvasRange = new() { Name = "CanvasRangeBox" };
     private readonly CheckBox _confirm = new() { Name = "ConfirmRemovalBox", Content = "移除收藏前确认", Margin = new(0, 0, 0, 16) };
     private readonly CheckBox _topmost = new() { Name = "AlwaysOnTopBox", Content = "窗口置顶", Margin = new(0, 0, 0, 4) };
     private readonly ComboBox _timeout = new() { Name = "PathTimeoutBox" };
@@ -21,13 +23,14 @@ public sealed class SettingsDialog : Window
         Preferences = preferences.Copy();
         Title = "设置";
         Width = 460;
+        MaxHeight = Math.Max(300, SystemParameters.WorkArea.Height - 40);
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Margin = new(26) };
         var surface = new Grid { Background = Brushes.White };
-        surface.Children.Add(panel); Content = surface;
+        surface.Children.Add(new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }); Content = surface;
         panel.Children.Add(new TextBlock { Text = "设置", FontSize = 21, FontWeight = FontWeights.SemiBold, Margin = new(0, 0, 0, 22) });
         panel.Children.Add(new TextBlock { Text = "画布拖入对齐", Margin = new(0, 0, 0, 8) });
         _alignment.Items.Add(new ComboBoxItem { Content = "卡片中心对准鼠标", Tag = CanvasDropAlignment.Center });
@@ -35,6 +38,17 @@ public sealed class SettingsDialog : Window
         _alignment.SelectedIndex = preferences.DropAlignment == CanvasDropAlignment.TopLeft ? 1 : 0;
         panel.Children.Add(_alignment);
         panel.Children.Add(new TextBlock { Text = "靠近画布边缘时会限制在非负坐标内。", FontSize = 11, Foreground = (Brush)FindResource("Muted"), Margin = new(0, 7, 0, 22) });
+        panel.Children.Add(new TextBlock { Text = "空白处拖动画布", Margin = new(0, 0, 0, 8) });
+        foreach (var (label, value) in new[] { ("左键或中键", CanvasPanButtons.LeftOrMiddle), ("左键", CanvasPanButtons.Left), ("中键", CanvasPanButtons.Middle), ("无（关闭拖动）", CanvasPanButtons.None) })
+            _panButtons.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        _panButtons.SelectedItem = _panButtons.Items.Cast<ComboBoxItem>().Single(i => (CanvasPanButtons)i.Tag == preferences.PanButtons);
+        panel.Children.Add(_panButtons);
+        panel.Children.Add(new TextBlock { Text = "画布范围", Margin = new(0, 18, 0, 8) });
+        _canvasRange.Items.Add(new ComboBoxItem { Content = "扩展范围（四周留白）", Tag = CanvasRangeMode.Expanded });
+        _canvasRange.Items.Add(new ComboBoxItem { Content = "内容范围（原模式）", Tag = CanvasRangeMode.Content });
+        _canvasRange.SelectedIndex = preferences.CanvasRange == CanvasRangeMode.Content ? 1 : 0;
+        panel.Children.Add(_canvasRange);
+        panel.Children.Add(new Border { Height = 1, Background = (Brush)FindResource("Line"), Margin = new(0, 22, 0, 20) });
         _confirm.IsChecked = preferences.ConfirmRemoval;
         _topmost.IsChecked = preferences.AlwaysOnTop;
         panel.Children.Add(_confirm); panel.Children.Add(_topmost);
@@ -50,6 +64,8 @@ public sealed class SettingsDialog : Window
         save.Click += (_, _) =>
         {
             Preferences.DropAlignment = (CanvasDropAlignment)((ComboBoxItem)_alignment.SelectedItem).Tag;
+            Preferences.PanButtons = (CanvasPanButtons)((ComboBoxItem)_panButtons.SelectedItem).Tag;
+            Preferences.CanvasRange = (CanvasRangeMode)((ComboBoxItem)_canvasRange.SelectedItem).Tag;
             Preferences.ConfirmRemoval = _confirm.IsChecked == true;
             Preferences.AlwaysOnTop = _topmost.IsChecked == true;
             Preferences.PathCheckTimeoutSeconds = (int)((ComboBoxItem)_timeout.SelectedItem).Tag;

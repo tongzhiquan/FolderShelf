@@ -196,12 +196,13 @@ try
         var store = new LibraryStore(Path.Combine(tempRoot, "preferences.json"));
         File.WriteAllText(store.FilePath, "{\"Version\":1,\"Groups\":[],\"Favorites\":[]}");
         var l = store.Read(store.FilePath);
-        Check(l.Preferences is { DropAlignment: CanvasDropAlignment.Center, ConfirmRemoval: true, AlwaysOnTop: false, PathCheckTimeoutSeconds: 5 }, "legacy file lacks safe preferences");
-        l.Preferences = new() { DropAlignment = CanvasDropAlignment.TopLeft, ConfirmRemoval = false, AlwaysOnTop = true, PathCheckTimeoutSeconds = 10 };
+        Check(l.Preferences is { DropAlignment: CanvasDropAlignment.Center, PanButtons: CanvasPanButtons.LeftOrMiddle, CanvasRange: CanvasRangeMode.Expanded, ConfirmRemoval: true, AlwaysOnTop: false, PathCheckTimeoutSeconds: 5 }, "legacy file lacks safe preferences");
+        l.Preferences = new() { DropAlignment = CanvasDropAlignment.TopLeft, PanButtons = CanvasPanButtons.Middle, CanvasRange = CanvasRangeMode.Content, ConfirmRemoval = false, AlwaysOnTop = true, PathCheckTimeoutSeconds = 10 };
         store.Save(l); var copy = store.Read(store.FilePath);
-        Check(copy.Version == 1 && copy.Preferences is { DropAlignment: CanvasDropAlignment.TopLeft, ConfirmRemoval: false, AlwaysOnTop: true, PathCheckTimeoutSeconds: 10 }, "preferences lost on roundtrip");
-        copy.Preferences.DropAlignment = (CanvasDropAlignment)999; copy.Preferences.PathCheckTimeoutSeconds = -1; copy.Validate();
-        Check(copy.Preferences.DropAlignment == CanvasDropAlignment.Center && copy.Preferences.PathCheckTimeoutSeconds == 5, "invalid settings not repaired");
+        Check(copy.Version == 1 && copy.Preferences is { DropAlignment: CanvasDropAlignment.TopLeft, PanButtons: CanvasPanButtons.Middle, CanvasRange: CanvasRangeMode.Content, ConfirmRemoval: false, AlwaysOnTop: true, PathCheckTimeoutSeconds: 10 }, "preferences lost on roundtrip");
+        copy.Preferences.DropAlignment = (CanvasDropAlignment)999; copy.Preferences.PanButtons = (CanvasPanButtons)999;
+        copy.Preferences.CanvasRange = (CanvasRangeMode)999; copy.Preferences.PathCheckTimeoutSeconds = -1; copy.Validate();
+        Check(copy.Preferences is { DropAlignment: CanvasDropAlignment.Center, PanButtons: CanvasPanButtons.LeftOrMiddle, CanvasRange: CanvasRangeMode.Expanded, PathCheckTimeoutSeconds: 5 }, "invalid settings not repaired");
         File.WriteAllText(store.FilePath, "{\"Version\":1,\"Groups\":[],\"Favorites\":[],\"Preferences\":null}");
         Check(store.Read(store.FilePath).Preferences.ConfirmRemoval, "null preferences not restored");
     });
