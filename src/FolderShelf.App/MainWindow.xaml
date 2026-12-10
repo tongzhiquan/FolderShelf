@@ -3,21 +3,14 @@
         PreviewKeyDown="Window_KeyDown" Closing="Window_Closing" AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop">
   <Window.Resources>
     <Geometry x:Key="FolderGeometry">M1,5 L1,20 Q1,22 3,22 L25,22 Q27,22 27,20 L27,7 Q27,5 25,5 L13,5 L10,2 L3,2 Q1,2 1,5 Z</Geometry>
-    <Style x:Key="FavoriteRow" TargetType="Border">
-      <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="BorderThickness" Value="0,0,0,1"/>
-      <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F7F9FD"/></Trigger>
-        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Background" Value="#EFF3FE"/></Trigger>
-      </Style.Triggers>
+    <Style x:Key="FavoriteRow" TargetType="Border" BasedOn="{StaticResource FavoriteSurface}">
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
     </Style>
-    <Style x:Key="CanvasCardStyle" TargetType="local:CanvasCard">
-      <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#E1E5EC"/>
-      <Setter Property="BorderThickness" Value="1"/><Setter Property="Cursor" Value="Hand"/>
+    <Style x:Key="CanvasCardStyle" TargetType="local:CanvasCard" BasedOn="{StaticResource FavoriteSurface}">
+      <Setter Property="Cursor" Value="Hand"/>
       <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F7F9FF"/><Setter Property="BorderBrush" Value="#9AACEE"/></Trigger>
-        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Background" Value="#F0F4FF"/><Setter Property="BorderBrush" Value="#4361D9"/></Trigger>
-        <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#E5ECFF"/><Setter Property="BorderBrush" Value="#4361D9"/></Trigger>
-        <Trigger Property="IsDragging" Value="True"><Setter Property="Background" Value="#E5ECFF"/><Setter Property="BorderBrush" Value="#4361D9"/><Setter Property="Cursor" Value="SizeAll"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{StaticResource ItemPressed}"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+        <Trigger Property="IsDragging" Value="True"><Setter Property="Background" Value="{StaticResource ItemPressed}"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/><Setter Property="Cursor" Value="SizeAll"/></Trigger>
       </Style.Triggers>
     </Style>
     <DataTemplate x:Key="CompactTemplate">
@@ -130,7 +123,7 @@
         <Button x:Name="ArrangeButton" Grid.Column="2" Content="整理" Style="{StaticResource SubtleButton}" Click="Arrange_Click" Margin="8,0,0,0" Visibility="Collapsed" ToolTip="整理当前画布"/>
       </Grid>
       <Grid Grid.Row="2">
-        <ScrollViewer x:Name="ItemsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0" ScrollChanged="ItemsScroll_ScrollChanged"><ItemsControl x:Name="FavoriteItems" AllowDrop="True" Background="Transparent"/></ScrollViewer>
+        <ScrollViewer x:Name="ItemsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0" ScrollChanged="ItemsScroll_ScrollChanged" PreviewMouseWheel="ItemsScroll_MouseWheel"><ItemsControl x:Name="FavoriteItems" AllowDrop="True" Background="Transparent"/></ScrollViewer>
         <Border x:Name="EmptyPanel" Background="#FAFBFE" BorderBrush="#E5EAF5" BorderThickness="1" CornerRadius="10" Margin="0,0,4,0" AllowDrop="True">
           <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
             <Border Width="74" Height="64" Background="#EDF1FC" CornerRadius="16" Margin="0,0,0,18">
@@ -142,7 +135,17 @@
           </StackPanel>
         </Border>
       </Grid>
-      <Border x:Name="StatusPanel" Grid.Row="2" Background="#F0F3FC" BorderBrush="#DCE3F8" BorderThickness="1" CornerRadius="6" Padding="12,8" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,4" MaxWidth="560" Visibility="Collapsed">
+      <Border x:Name="CanvasTools" Grid.Row="2" Background="White" BorderBrush="{StaticResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="4" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,26,28" Visibility="Collapsed">
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="ZoomOutButton" Content="−" Style="{StaticResource SubtleButton}" Padding="10,5" FontSize="16" Focusable="False" Click="ZoomOut_Click" ToolTip="缩小 · Ctrl+滚轮" AutomationProperties.Name="缩小画布"/>
+          <Button x:Name="ZoomPercentButton" Content="100%" Style="{StaticResource SubtleButton}" Padding="8,5" MinWidth="58" Focusable="False" Click="Zoom100_Click" ToolTip="恢复 100% 缩放"/>
+          <Button x:Name="ZoomInButton" Content="＋" Style="{StaticResource SubtleButton}" Padding="10,5" Focusable="False" Click="ZoomIn_Click" ToolTip="放大 · Ctrl+滚轮" AutomationProperties.Name="放大画布"/>
+          <Border Width="1" Background="{StaticResource Line}" Margin="5,5"/>
+          <Button x:Name="FitCanvasButton" Content="显示全部" Style="{StaticResource SubtleButton}" Padding="10,5" Focusable="False" Click="FitCanvas_Click" ToolTip="适应当前分组的全部卡片，只调整视图"/>
+          <Button x:Name="ResetCanvasButton" Content="复位" Style="{StaticResource SubtleButton}" Padding="10,5" Focusable="False" Click="ResetCanvas_Click" ToolTip="恢复 100% 并回到画布左上角"/>
+        </StackPanel>
+      </Border>
+      <Border x:Name="StatusPanel" Grid.Row="2" Background="#F0F3FC" BorderBrush="#DCE3F8" BorderThickness="1" CornerRadius="6" Padding="12,8" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,6,0" MaxWidth="560" Visibility="Collapsed">
         <TextBlock x:Name="StatusLabel" Foreground="#596786" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
       </Border>
     </Grid>

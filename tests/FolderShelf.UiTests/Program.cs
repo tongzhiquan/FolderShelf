@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -46,6 +47,8 @@ internal static class Program
             CheckCanvasStartup(temp, args.FirstOrDefault());
             CheckCanvasFolderDrop(temp, args.FirstOrDefault());
             CheckSettingsAndManagement(temp, args.FirstOrDefault());
+            CheckCanvasViewManagement(temp, args.FirstOrDefault());
+            CheckSharedControls(temp, args.FirstOrDefault());
 
             var data = new Library();
             var work = data.AddGroup("工作项目");
@@ -172,7 +175,7 @@ internal static class Program
             var sizeBeforeFeedback = card.RenderSize;
             var xBeforeFeedback = Canvas.GetLeft(presenter!);
             var yBeforeFeedback = Canvas.GetTop(presenter!);
-            Check(card.Style.Triggers.OfType<Trigger>().Any(t => t.Property == UIElement.IsMouseOverProperty), "Canvas cards define a mouse hover response");
+            Check(card.Style.BasedOn!.Triggers.OfType<Trigger>().Any(t => t.Property == UIElement.IsMouseOverProperty), "Canvas cards inherit the shared mouse hover response");
             card.Focus(); window.UpdateLayout(); Pump();
             Check(((SolidColorBrush)card.BorderBrush).Color == (Color)ColorConverter.ConvertFromString("#4361D9"), "Clicked or keyboard-focused canvas card has a clear selection border");
             Snapshot(window, args.FirstOrDefault(), "canvas-selected.png");
@@ -570,6 +573,171 @@ internal static class Program
         finally { window.Close(); }
     }
 
+    private static void CheckCanvasViewManagement(string tempRoot, string? screenshots)
+    {
+        var folder = Path.Combine(tempRoot, "canvas-view");
+        var data = new Library { View = ShelfView.Canvas };
+        data.AddFavorite(Path.Combine(folder, "one"), "项目一", "", null, (60, 70));
+        data.AddFavorite(Path.Combine(folder, "two"), "项目二", "", null, (950, 720));
+        data.AddFavorite(Path.Combine(folder, "three"), "项目三", "", null, (1800, 200));
+        var store = new LibraryStore(Path.Combine(folder, "library.json")); store.Save(data);
+        var window = new MainWindow(folder);
+        try
+        {
+            window.Show(); window.UpdateLayout(); Pump();
+            var scroll = (ScrollViewer)window.FindName("ItemsScroll");
+            var items = (ItemsControl)window.FindName("FavoriteItems");
+            var initialFile = File.ReadAllText(store.FilePath);
+            Check(((Border)window.FindName("CanvasTools")).Visibility == Visibility.Visible, "Canvas view exposes zoom, fit and reset controls");
+            scroll.ScrollToVerticalOffset(90); window.UpdateLayout(); Pump();
+            Check(window.HandleCanvasWheel(-120, ModifierKeys.Shift, new Point(250, 180)), "Shift wheel is handled by canvas horizontal navigation");
+            window.UpdateLayout(); Pump();
+            Check(scroll.HorizontalOffset > 0 && scroll.VerticalOffset == 90, "Shift wheel moves horizontally without changing the vertical viewport");
+            window.HandleCanvasWheel(120, ModifierKeys.Shift, new Point(250, 180)); window.UpdateLayout(); Pump();
+            Check(scroll.HorizontalOffset == 0, "Reverse Shift wheel returns the horizontal viewport");
+            Check(!window.HandleCanvasWheel(-120, ModifierKeys.None, new Point(250, 180)), "Normal wheel retains standard vertical scrolling");
+
+            scroll.ScrollToHorizontalOffset(220); scroll.ScrollToVerticalOffset(150); window.UpdateLayout(); Pump();
+            var anchor = new Point(250, 180);
+            var anchorModel = scroll.TranslatePoint(anchor, items);
+            window.SetCanvasZoom(1.5, anchor); Pump();
+            Check(window.CanvasZoom == 1.5 && (items.TranslatePoint(anchorModel, scroll) - anchor).Length < 2, "Zoom keeps the model point under its screen anchor");
+            var first = Visuals<CanvasCard>(items).First();
+            var visualBounds = first.TransformToAncestor(scroll).TransformBounds(new Rect(first.RenderSize));
+            Check(Math.Abs(visualBounds.Width - 369) < 1 && Math.Abs(visualBounds.Height - 234) < 1, "Global canvas zoom scales card geometry and text together");
+            var firstModel = (Favorite)first.Tag;
+            var original = new Point(firstModel.X, firstModel.Y);
+            window.MoveCanvasFavorite(firstModel, new Point(original.X + 20, original.Y + 10));
+            window.UpdateLayout(); Pump();
+            var movedBounds = first.TransformToAncestor(scroll).TransformBounds(new Rect(first.RenderSize));
+            Check(Math.Abs(movedBounds.X - visualBounds.X - 30) < 1 && Math.Abs(movedBounds.Y - visualBounds.Y - 15) < 1,
+                "Dragging in model coordinates respects the current display scale");
+            window.MoveCanvasFavorite(firstModel, original); window.UpdateLayout(); Pump();
+            Check(window.HandleCanvasWheel(120, ModifierKeys.Control, anchor) && window.CanvasZoom > 1.5, "Ctrl wheel zooms around the pointer");
+            window.SetCanvasZoom(0.001); Check(window.CanvasZoom == 0.1 && !((Button)window.FindName("ZoomOutButton")).IsEnabled, "Zoom respects its lower bound");
+            window.SetCanvasZoom(100); Check(window.CanvasZoom == 3 && !((Button)window.FindName("ZoomInButton")).IsEnabled, "Zoom respects its upper bound");
+            window.FitCanvasView(); Pump();
+            Check(Visuals<CanvasCard>(items).All(c =>
+            {
+                var bounds = c.TransformToAncestor(scroll).TransformBounds(new Rect(c.RenderSize));
+                return bounds.Left >= -1 && bounds.Top >= -1 && bounds.Right <= scroll.ViewportWidth + 1 && bounds.Bottom <= scroll.ViewportHeight + 1;
+            }), "Fit canvas brings all visible-group cards into the viewport");
+            Snapshot(window, screenshots, "canvas-fit.png");
+            var originalPositions = items.Items.Cast<Favorite>().Select(f => (Favorite: f, Position: new Point(f.X, f.Y))).ToArray();
+            for (var i = 0; i < originalPositions.Length; i++) window.MoveCanvasFavorite(originalPositions[i].Favorite, new Point(60, i * 900));
+            window.FitCanvasView(); Pump();
+            var toolbar = (Border)window.FindName("CanvasTools");
+            var toolbarTop = toolbar.TranslatePoint(new Point(), scroll).Y;
+            Check(Visuals<CanvasCard>(items).All(c => c.TransformToAncestor(scroll).TransformBounds(new Rect(c.RenderSize)).Bottom < toolbarTop - 4),
+                "Fit canvas leaves room for the floating toolbar in a tall layout");
+            foreach (var item in originalPositions) window.MoveCanvasFavorite(item.Favorite, item.Position);
+            window.ResetCanvasView(); Pump();
+            Check(window.CanvasZoom == 1 && scroll.HorizontalOffset == 0 && scroll.VerticalOffset == 0, "Reset restores 100 percent and the canvas origin");
+            Check(File.ReadAllText(store.FilePath) == initialFile, "Zoom, fit and panning do not write collection data or transform stored coordinates");
+
+            window.SetCanvasZoom(0.75); scroll.ScrollToHorizontalOffset(180); scroll.ScrollToVerticalOffset(100); window.UpdateLayout(); Pump();
+            var source = Directory.CreateDirectory(Path.Combine(folder, "scaled-drop")).FullName;
+            var release = new Point(240, 150);
+            var logicalRelease = scroll.TranslatePoint(release, items);
+            var operation = window.DropFoldersAsync([source], scroll.TranslatePoint(release, window));
+            PumpUntil(() => operation.IsCompleted); operation.GetAwaiter().GetResult(); window.UpdateLayout(); Pump();
+            var dropped = items.Items.Cast<Favorite>().Single(f => f.Path == source);
+            var droppedCard = Visuals<CanvasCard>(items).Single(c => ((Favorite)c.Tag).Id == dropped.Id);
+            Check(Math.Abs(dropped.X - (logicalRelease.X - 123)) < 0.01 && Math.Abs(dropped.Y - (logicalRelease.Y - 78)) < 0.01 &&
+                (droppedCard.TranslatePoint(new Point(123, 78), scroll) - release).Length < 2,
+                "Dropping on a zoomed and scrolled canvas still centers the card at the release point");
+            Click(window, "CompactButton");
+            Check(items.LayoutTransform.Value.IsIdentity && ((Border)window.FindName("CanvasTools")).Visibility == Visibility.Collapsed &&
+                !window.HandleCanvasWheel(-120, ModifierKeys.Shift, anchor), "List mode remains unscaled and does not intercept canvas navigation");
+            Click(window, "CanvasButton");
+            Check(window.CanvasZoom == 0.75 && items.LayoutTransform.Value.M11 == 0.75, "Switching back to canvas restores this window's zoom");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void CheckSharedControls(string tempRoot, string? screenshots)
+    {
+        var folder = Path.Combine(tempRoot, "shared-controls");
+        var source = Directory.CreateDirectory(Path.Combine(folder, "favorite")).FullName;
+        var data = new Library { View = ShelfView.List };
+        var favorite = data.AddFavorite(source, "测试收藏", "", null);
+        var store = new LibraryStore(Path.Combine(folder, "library.json")); store.Save(data);
+        var window = new MainWindow(folder);
+        try
+        {
+            window.Show(); window.UpdateLayout(); Pump();
+            var items = (ItemsControl)window.FindName("FavoriteItems");
+            var row = Visuals<Border>(items).Single(b => b.Tag is Favorite);
+            row.Focus(); window.UpdateLayout(); Pump();
+            var selected = row.Background;
+            var surfaceStyle = row.Style.BasedOn;
+            Check(ReferenceEquals(selected, window.FindResource("ItemSelected")), "Compact row selection uses the shared selected brush");
+            Click(window, "ExpandedButton");
+            row = Visuals<Border>(items).Single(b => b.Tag is Favorite); row.Focus(); window.UpdateLayout(); Pump();
+            Check(ReferenceEquals(row.Background, selected) && ReferenceEquals(row.Style.BasedOn, surfaceStyle), "Expanded and compact rows reuse the same state style and brush instances");
+            Click(window, "CanvasButton");
+            var card = Visuals<CanvasCard>(items).Single(); card.Focus(); window.UpdateLayout(); Pump();
+            Check(ReferenceEquals(card.Background, selected) && ReferenceEquals(card.Style.BasedOn, surfaceStyle), "Canvas selection and hover inherit exactly the same shared style as lists");
+
+            var settings = new SettingsDialog(window, data.Preferences);
+            settings.Show(); settings.UpdateLayout(); Pump();
+            var combo = Visuals<ComboBox>(settings).First();
+            Check(combo.Template.FindName("PART_DropDownToggle", combo) is ToggleButton && combo.Background == Brushes.White,
+                "Settings dropdown uses the white rounded application template");
+            combo.IsDropDownOpen = true; settings.UpdateLayout(); Pump();
+            var popup = (Popup)combo.Template.FindName("PART_Popup", combo);
+            Check(popup.IsOpen && popup.Child is Border popupBorder && popupBorder.CornerRadius.TopLeft == 6 && popupBorder.ActualWidth >= combo.ActualWidth,
+                "Dropdown popup is rounded and at least as wide as the control");
+            Snapshot(settings, screenshots, "settings-restyled.png");
+            SnapshotElement((FrameworkElement)popup.Child, screenshots, "dropdown-options.png");
+            combo.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(settings)!, Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.KeyDownEvent });
+            Check(!combo.IsDropDownOpen, "Dropdown still supports Escape keyboard dismissal");
+            settings.UpdateLayout(); Pump();
+            combo.SelectedIndex = 0; combo.Focus(); settings.UpdateLayout(); Pump();
+            combo.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(settings)!, Environment.TickCount, Key.Down) { RoutedEvent = Keyboard.KeyDownEvent });
+            Check(combo.SelectedIndex == 1, "Restyled dropdown retains keyboard selection");
+            settings.Close();
+
+            string? shortcutDetail = null;
+            window.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var confirm = Application.Current.Windows.OfType<ConfirmationDialog>().Single();
+                confirm.UpdateLayout(); Pump();
+                shortcutDetail = Visuals<TextBlock>(confirm).Single(t => t.Name == "ConfirmationDetail").Text;
+                Check(Keyboard.FocusedElement is Button { Name: "CancelConfirmationButton" }, "Removal confirmation initially focuses cancel");
+                Snapshot(confirm, screenshots, "removal-confirmation.png");
+                Visuals<Button>(confirm).Single(b => b.Name == "CancelConfirmationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }));
+            Check(!window.RemoveFavorite(favorite) && store.Load().Library.Favorites.Count == 1, "Cancelling shortcut removal preserves the favorite");
+
+            var editor = new EditDialog(window, data, favorite, null);
+            window.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                editor.UpdateLayout();
+                window.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    var confirm = Application.Current.Windows.OfType<ConfirmationDialog>().Single();
+                    confirm.UpdateLayout(); Pump();
+                    var detail = Visuals<TextBlock>(confirm).Single(t => t.Name == "ConfirmationDetail").Text;
+                    Check(confirm.Title == "移除收藏" && detail == shortcutDetail, "Editor button and Delete route share the same removal confirmation copy and window type");
+                    Visuals<Button>(confirm).Single(b => b.Name == "CancelConfirmationButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }));
+                Visuals<Button>(editor).Single(b => b.Content as string == "移除收藏").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                editor.Close();
+            }));
+            editor.ShowDialog();
+            Check(!editor.DeleteRequested && Directory.Exists(source), "Cancelling editor removal leaves record intent and disk data untouched");
+
+            window.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var confirm = Application.Current.Windows.OfType<ConfirmationDialog>().Single();
+                Visuals<Button>(confirm).Single(b => b.Name == "ConfirmRemovalButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }));
+            Check(window.RemoveFavorite(favorite) && store.Load().Library.Favorites.Count == 0 && Directory.Exists(source), "Confirming the shared dialog removes only the collection record");
+        }
+        finally { window.Close(); }
+    }
+
     private static void Pump(int milliseconds = 40)
     {
         var frame = new DispatcherFrame();
@@ -612,9 +780,14 @@ internal static class Program
 
     private static void Snapshot(Window window, string? output, string fileName, double dpi = 96)
     {
+        var surface = (FrameworkElement)window.Content;
+        SnapshotElement(surface, output, fileName, dpi);
+    }
+
+    private static void SnapshotElement(FrameworkElement surface, string? output, string fileName, double dpi = 96)
+    {
         if (output == null) return;
         Directory.CreateDirectory(output);
-        var surface = (FrameworkElement)window.Content;
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(surface.ActualWidth * dpi / 96), (int)Math.Ceiling(surface.ActualHeight * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
         bitmap.Render(surface);
         var encoder = new PngBitmapEncoder();

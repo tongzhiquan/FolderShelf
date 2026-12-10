@@ -145,6 +145,7 @@ public partial class MainWindow : Window
         // an explicit Width/Height centers a smaller control inside its layout slot.
         FavoriteItems.HorizontalAlignment = canvas ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         FavoriteItems.VerticalAlignment = canvas ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        FavoriteItems.LayoutTransform = canvas ? _canvasScale : Transform.Identity;
         FavoriteItems.ItemTemplate = (DataTemplate)FindResource(canvas ? "CanvasItemTemplate" : _library.CompactList ? "CompactTemplate" : "ExpandedTemplate");
         var panel = new FrameworkElementFactory(canvas ? typeof(Canvas) : typeof(StackPanel));
         FavoriteItems.ItemsPanel = new ItemsPanelTemplate(panel);
@@ -164,6 +165,8 @@ public partial class MainWindow : Window
         }
         FavoriteItems.ItemsSource = _visible;
         ArrangeButton.Visibility = canvas ? Visibility.Visible : Visibility.Collapsed;
+        CanvasTools.Visibility = canvas ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCanvasZoomControls();
         foreach (var button in new[] { CompactButton, ExpandedButton, CanvasButton })
         {
             var active = canvas ? button == CanvasButton : _library.CompactList ? button == CompactButton : button == ExpandedButton;
@@ -175,8 +178,8 @@ public partial class MainWindow : Window
 
     private void ResizeCanvas()
     {
-        FavoriteItems.Width = Math.Max(ItemsScroll.ViewportWidth, _visible.Count == 0 ? 0 : _visible.Max(f => f.X) + 280);
-        FavoriteItems.Height = Math.Max(ItemsScroll.ViewportHeight, _visible.Count == 0 ? 0 : _visible.Max(f => f.Y) + 210);
+        FavoriteItems.Width = Math.Max(ItemsScroll.ViewportWidth / _canvasZoom, _visible.Count == 0 ? 0 : _visible.Max(f => f.X) + 280);
+        FavoriteItems.Height = Math.Max(ItemsScroll.ViewportHeight / _canvasZoom, _visible.Count == 0 ? 0 : _visible.Max(f => f.Y) + 210);
     }
 
     private void ItemsScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -298,8 +301,7 @@ public partial class MainWindow : Window
     {
         var stored = _library.Favorites.FirstOrDefault(f => f.Id == favorite.Id);
         if (stored == null) return false;
-        if (_library.Preferences.ConfirmRemoval && MessageBox.Show(this, $"移除“{stored.Name}”的收藏？\n磁盘上的文件夹不受影响。", "移除收藏",
-            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
+        if (_library.Preferences.ConfirmRemoval && !ConfirmationDialog.ConfirmFavorite(this, stored)) return false;
         _library.Favorites.Remove(stored);
         Changed("已移除收藏，原目录不受影响");
         return true;
@@ -352,7 +354,7 @@ public partial class MainWindow : Window
 
     private void DeleteGroup(FolderGroup group)
     {
-        if (MessageBox.Show(this, $"删除“{group.Name}”及其子分组？\n收藏会移至上级分组，磁盘上的文件夹不受影响。", "删除分组", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (!ConfirmationDialog.ConfirmGroup(this, group)) return;
         _library.RemoveGroup(group.Id);
         Changed("已删除分组并保留收藏");
     }
@@ -388,7 +390,7 @@ public partial class MainWindow : Window
 
     private void Arrange_Click(object sender, RoutedEventArgs e)
     {
-        var columns = Math.Max(1, (int)(ItemsScroll.ViewportWidth / 264));
+        var columns = Math.Max(1, (int)(ItemsScroll.ViewportWidth / (_canvasZoom * 264)));
         for (var i = 0; i < _visible.Count; i++) { _visible[i].X = i % columns * 264; _visible[i].Y = i / columns * 174; }
         Changed("已整理当前画布");
     }
@@ -432,14 +434,7 @@ public partial class MainWindow : Window
                 if (Ancestor<ContentPresenter>(_dragBorder) is { } presenter) Panel.SetZIndex(presenter, 10);
             }
             var location = e.GetPosition(FavoriteItems);
-            _dragFavorite.X = Math.Clamp(location.X - _canvasOffset.X, 0, 100000);
-            _dragFavorite.Y = Math.Clamp(location.Y - _canvasOffset.Y, 0, 100000);
-            if (Ancestor<ContentPresenter>(_dragBorder) is { } container)
-            {
-                Canvas.SetLeft(container, _dragFavorite.X);
-                Canvas.SetTop(container, _dragFavorite.Y);
-            }
-            ResizeCanvas();
+            MoveCanvasFavorite(_dragFavorite, new Point(location.X - _canvasOffset.X, location.Y - _canvasOffset.Y));
         }
         else
         {
@@ -452,6 +447,17 @@ public partial class MainWindow : Window
     }
 
     private void Favorite_MouseUp(object sender, MouseButtonEventArgs e) => FinishCanvasDrag();
+    internal void MoveCanvasFavorite(Favorite favorite, Point modelPosition)
+    {
+        favorite.X = Math.Clamp(modelPosition.X, 0, 100000);
+        favorite.Y = Math.Clamp(modelPosition.Y, 0, 100000);
+        if (FavoriteItems.ItemContainerGenerator.ContainerFromItem(favorite) is ContentPresenter container)
+        {
+            Canvas.SetLeft(container, favorite.X);
+            Canvas.SetTop(container, favorite.Y);
+        }
+        ResizeCanvas();
+    }
     private void Favorite_LostCapture(object sender, MouseEventArgs e) { if (_canvasDragging) FinishCanvasDrag(); }
     private void FinishCanvasDrag()
     {
@@ -621,7 +627,7 @@ public partial class MainWindow : Window
             if (_library.Preferences.DropAlignment == CanvasDropAlignment.Center)
                 canvasOrigin = new Point(Math.Max(0, canvasOrigin.Value.X - 123), Math.Max(0, canvasOrigin.Value.Y - 78));
             var viewportOrigin = FavoriteItems.TranslatePoint(canvasOrigin.Value, ItemsScroll);
-            columns = Math.Max(1, (int)((ItemsScroll.ViewportWidth - viewportOrigin.X) / 264));
+            columns = Math.Max(1, (int)((ItemsScroll.ViewportWidth - viewportOrigin.X) / (_canvasZoom * 264)));
         }
         return AddPaths(paths, CurrentGroup, canvasOrigin, columns);
     }

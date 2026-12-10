@@ -122,7 +122,7 @@ public sealed class EditDialog : Window
             var delete = new Button { Content = "移除收藏", Style = (Style)FindResource("SubtleButton"), Foreground = Brushes.IndianRed, HorizontalAlignment = HorizontalAlignment.Left };
             delete.Click += (_, _) =>
             {
-                if (_library.Preferences.ConfirmRemoval && MessageBox.Show(this, $"移除“{favorite.Name}”的收藏？磁盘上的文件夹不受影响。", "移除收藏", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                if (_library.Preferences.ConfirmRemoval && !ConfirmationDialog.ConfirmFavorite(this, favorite)) return;
                 DeleteRequested = true;
                 DialogResult = true;
             };
