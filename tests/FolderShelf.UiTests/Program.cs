@@ -49,6 +49,7 @@ internal static class Program
             CheckSettingsAndManagement(temp, args.FirstOrDefault());
             CheckCanvasViewManagement(temp, args.FirstOrDefault());
             CheckCanvasPanning(temp, args.FirstOrDefault());
+            CheckCanvasEdgeDrag(temp, args.FirstOrDefault());
             CheckScrollbarsAndHelp(temp, args.FirstOrDefault());
             CheckSharedControls(temp, args.FirstOrDefault());
 
@@ -838,6 +839,111 @@ internal static class Program
                 "Empty and search-result overlays still allow blank viewport panning");
             window.FinishCanvasPan();
             Snapshot(window, screenshots, "canvas-expanded-empty.png");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void CheckCanvasEdgeDrag(string tempRoot, string? screenshots)
+    {
+        var folder = Path.Combine(tempRoot, "canvas-edge-drag");
+        var data = new Library { View = ShelfView.Canvas };
+        var moving = data.AddFavorite(Path.Combine(folder, "moving"), "边缘卡片", "", null, (1700, 1300));
+        var stationary = data.AddFavorite(Path.Combine(folder, "stationary"), "保持位置", "", null, (900, 700));
+        data.AddFavorite(Path.Combine(folder, "extent"), "范围参照", "", null, (4200, 3200));
+        var store = new LibraryStore(Path.Combine(folder, "library.json")); store.Save(data);
+        var window = new MainWindow(folder);
+        try
+        {
+            window.Show(); window.UpdateLayout(); Pump();
+            var scroll = (ScrollViewer)window.FindName("ItemsScroll");
+            var items = (ItemsControl)window.FindName("FavoriteItems");
+            var search = (TextBox)window.FindName("SearchBox");
+            void Layout() { window.UpdateLayout(); Pump(); }
+            Point Offsets() => new(scroll.HorizontalOffset, scroll.VerticalOffset);
+            void PlaceCard(CanvasCard card, Point desired)
+            {
+                var current = card.TranslatePoint(new Point(), scroll);
+                scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset + current.X - desired.X);
+                scroll.ScrollToVerticalOffset(scroll.VerticalOffset + current.Y - desired.Y);
+                Layout();
+            }
+            foreach (var range in Enum.GetValues<CanvasRangeMode>())
+            {
+                var preferences = store.Load().Library.Preferences; preferences.CanvasRange = range;
+                window.ApplyPreferences(preferences); Layout();
+                var card = Visuals<CanvasCard>(items).Single(c => ((Favorite)c.Tag).Id == moving.Id);
+                var otherCard = Visuals<CanvasCard>(items).Single(c => ((Favorite)c.Tag).Id == stationary.Id);
+                var model = (Favorite)card.Tag;
+                var saved = File.ReadAllText(store.FilePath);
+                foreach (var zoom in new[] { 1d, 0.75, 1.5 })
+                {
+                    window.SetCanvasZoom(zoom); Layout();
+                    foreach (var edge in new[] { "left", "right", "top", "bottom" })
+                    {
+                        search.Focus(); Layout();
+                        var desired = edge switch
+                        {
+                            "left" => new Point(-123 * zoom, 100),
+                            "right" => new Point(scroll.ViewportWidth - 123 * zoom, 100),
+                            "top" => new Point(150, -78 * zoom),
+                            _ => new Point(150, scroll.ViewportHeight - 78 * zoom)
+                        };
+                        PlaceCard(card, desired);
+                        var offset = Offsets();
+                        var cardBefore = card.TranslatePoint(new Point(), scroll);
+                        var stationaryBefore = otherCard.TranslatePoint(new Point(), scroll);
+                        var grab = edge switch
+                        {
+                            "left" => new Point(185, 65),
+                            "right" => new Point(60, 65),
+                            "top" => new Point(60, 115),
+                            _ => new Point(60, 35)
+                        };
+                        var pointer = card.TranslatePoint(grab, scroll);
+                        Check(pointer.X >= 0 && pointer.Y >= 0 && pointer.X < scroll.ViewportWidth && pointer.Y < scroll.ViewportHeight,
+                            $"{range} {zoom:P0} {edge}: press starts on the visible half of an edge card");
+                        if (range == CanvasRangeMode.Expanded && zoom == 1 && edge == "right") Snapshot(window, screenshots, "canvas-edge-before.png");
+                        card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+                        card.Focus(); Layout();
+                        Console.WriteLine($"EDGE {range} zoom={zoom} {edge}: focus scroll {offset}->{Offsets()}, card {cardBefore}->{card.TranslatePoint(new Point(), scroll)}");
+                        Check((Offsets() - offset).Length < 0.1 && (card.TranslatePoint(new Point(), scroll) - cardBefore).Length < 1.5 && card.IsKeyboardFocused,
+                            $"{range} {zoom:P0} {edge}: mouse focus selects the card without moving the viewport");
+
+                        var delta = new Vector(edge == "right" ? -30 : 25, edge == "bottom" ? -25 : 20);
+                        var logicalPointer = scroll.TranslatePoint(pointer + delta, items);
+                        window.MoveCanvasFavorite(model, new Point(logicalPointer.X - grab.X, logicalPointer.Y - grab.Y)); Layout();
+                        Check((Offsets() - offset).Length < 0.1 && (card.TranslatePoint(grab, scroll) - pointer - delta).Length < 1.5 &&
+                            (otherCard.TranslatePoint(new Point(), scroll) - stationaryBefore).Length < 1.5,
+                            $"{range} {zoom:P0} {edge}: first drag follows the pointer and leaves the viewport and other cards fixed");
+                        if (range == CanvasRangeMode.Expanded && zoom == 1 && edge == "right") Snapshot(window, screenshots, "canvas-edge-after.png");
+                        if (range == CanvasRangeMode.Expanded && zoom == 1 && edge is "right" or "bottom")
+                        {
+                            var surface = (FrameworkElement)window.Content;
+                            var outside = edge == "right" ? new Point(scroll.ActualWidth + 4, card.TranslatePoint(new Point(60, 60), scroll).Y) :
+                                new Point(card.TranslatePoint(new Point(60, 60), scroll).X, scroll.ActualHeight + 4);
+                            var sample = scroll.TranslatePoint(outside, surface);
+                            var bitmap = new RenderTargetBitmap((int)surface.ActualWidth, (int)surface.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                            bitmap.Render(surface);
+                            var pixel = new byte[4];
+                            bitmap.CopyPixels(new Int32Rect((int)sample.X, (int)sample.Y, 1, 1), pixel, 4, 0);
+                            Check(pixel[0] == 255 && pixel[1] == 255 && pixel[2] == 255 && pixel[3] == 255,
+                                $"Dragging at the {edge} edge cannot paint a card beyond the canvas viewport");
+                        }
+                        card.ReleasePress();
+                        window.MoveCanvasFavorite(model, new Point(moving.X, moving.Y)); Layout();
+                    }
+                    Check(File.ReadAllText(store.FilePath) == saved, $"{range} {zoom:P0}: focusing and laying out edge cards does not save or rearrange the collection");
+                }
+
+                // Keyboard focus still needs to reveal a card after deliberate panning.
+                search.Focus(); Layout();
+                PlaceCard(card, new Point(scroll.ViewportWidth - 70, 100));
+                var keyboardBefore = Offsets();
+                card.Focus(); Layout();
+                var keyboardBounds = card.TransformToAncestor(scroll).TransformBounds(new Rect(card.RenderSize));
+                Check((Offsets() - keyboardBefore).Length > 1 && keyboardBounds.Left >= -1 && keyboardBounds.Right <= scroll.ViewportWidth + 1,
+                    $"{range}: keyboard focus still reveals a clipped canvas card");
+            }
         }
         finally { window.Close(); }
     }

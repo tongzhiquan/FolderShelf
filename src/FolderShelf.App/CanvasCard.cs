@@ -17,6 +17,16 @@ public sealed class CanvasCard : Border
     public bool IsPressed => (bool)GetValue(IsPressedProperty);
     public bool IsDragging => (bool)GetValue(IsDraggingProperty);
 
+    public CanvasCard()
+    {
+        RequestBringIntoView += (_, e) =>
+        {
+            // Pointer selection must not scroll a clipped card out from under
+            // the grab point. Unpressed keyboard focus still reveals the card.
+            if (IsPressed || IsDragging || Mouse.LeftButton == MouseButtonState.Pressed) e.Handled = true;
+        };
+    }
+
     protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnPreviewMouseLeftButtonDown(e);
